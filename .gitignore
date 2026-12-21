@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# client pack: contains customer names, phones and addresses. Never commit.
+ndr_events.jsonl
+client_brief.md
+kickoff_transcript.md
+Problem_Statment.txt
+
+# local
+node_modules/
+dist/
+data/
+coverage/
+*.log
+.idea/
+.vscode/
+.DS_Store

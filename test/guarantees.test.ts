@@ -146,6 +146,25 @@ test("after STOP: one confirmation, then nothing from anyone, on any shipment", 
   assert.deepEqual((await w.open({ customer })).first, [], "their next parcel does not message them either");
 });
 
+test("STOP in one chat also silences that person's other open chats", async () => {
+  const w = await world();
+  const customer = { name: "Asha Rao", phone: "9876505678", preferred_language: "en" };
+  const a = await w.open({ customer }), b = await w.open({ customer }), other = await w.open();
+  await b.say("maybe");
+  const sent = async (id: string) => (await w.db.query("select count(*)::int n from messages where conversation_id=$1 and role<>'customer'", [id]))[0]!.n;
+  const before = await sent(b.id);
+  await a.say("STOP");
+  w.clock.at += 3 * HOUR;
+  await w.service.tick();
+  w.clock.at += 3 * HOUR;
+  await w.service.tick();
+  assert.deepEqual(await b.say("tomorrow evening"), []);
+  assert.equal(await sent(b.id), before, "no reminder and no reply in the second chat");
+  await w.service.takeOver(b.id, "Desk");
+  await assert.rejects(w.service.humanSays(b.id, "Desk", "hi"), /opted out/);
+  assert.equal(await sent(other.id), 2, "other customers still get their reminder");
+});
+
 test("STOP is honoured by us even while the TMS is down", async () => {
   const w = await world();
   const chat = await w.open();
@@ -184,7 +203,7 @@ const PII = { name: "Nandini Testwala", phone: "9000012345", awb: "DLVA722100000
 test("nothing personal survives masking", () => {
   const masked = maskForLlm("Hi I am Nandini, call 90000 12345 or nandini@okaxis about DLVA722100000, pin 400013", PII)!;
   for (const leak of ["Nandini", "90000", "12345", "okaxis", "DLVA", "400013"]) assert.ok(!masked.includes(leak), `${leak} in ${masked}`);
-  assert.doesNotMatch(maskForLlm("मेरा नंबर ९१६७०२१५२१ है", PII)!, /9167/);
+  assert.doesNotMatch(maskForLlm("मेरा नंबर ९००००१२३४५ है", PII)!, /9000|९०००/);
 });
 
 test("text that still describes a place is never sent", () => {

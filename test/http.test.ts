@@ -104,13 +104,16 @@ test("desk flow: list, open, take over, write, act, hand back; a second booking 
 test("metrics count each failed delivery once and never mix in test chats", async () => {
   const lead = await signIn("lead");
   const before = (await get("/api/ops/metrics?source=eval", lead)).json();
+  const live = (await get("/api/ops/metrics", lead)).json();
   const a = await w.open();
   await a.say("tomorrow morning", "yes");
-  await w.service.startForAwb(w.account, a.awb, "eval").catch(() => {});
+  // The same customer opens a second, empty chat an hour later. The rescue must still count.
+  w.clock.at += 3_600_000;
+  await w.service.startForAwb(w.account, a.awb, "eval");
   const now = (await get("/api/ops/metrics?source=eval", lead)).json();
   assert.equal(now.contacted, before.contacted + 1);
   assert.equal(now.rescued, before.rescued + 1);
-  assert.equal((await get("/api/ops/metrics", lead)).json().contacted, 0);
+  assert.equal((await get("/api/ops/metrics", lead)).json().contacted, live.contacted, "test chats stay out of the live numbers");
 });
 
 test("only a lead can change brand rules, and they take effect", async () => {

@@ -316,7 +316,7 @@ export class Rescue {
       this.#changed(id);
 
       const state = c.state as ChatState;
-      if (state.phase === "opted_out") {
+      if (state.phase === "opted_out" || shipment.opted_out) {
         await this.event(this.db, shipment.id, id, "customer", "message_after_opt_out", "No reply sent");
         return [];
       }
@@ -329,8 +329,7 @@ export class Rescue {
       const first = await decide(state, u, this.#env(shipment, brand, client));
       if (first.state.phase === "opted_out") {
         // Block future contact in the same breath as recording the request, whatever the TMS does.
-        await this.db.query("insert into opt_outs (account_id, person_hash, awb) values ($1,$2,$3) on conflict do nothing", [shipment.account_id, shipment.person_hash, shipment.awb]);
-        await this.db.query("update shipments set opted_out=true where id=$1", [shipment.id]);
+        await this.#silence(id, shipment);
       }
       const replies = [...first.say];
       let last: Decision = first;
@@ -344,6 +343,23 @@ export class Rescue {
       await this.#finishTurn(id, shipment, last.state, replies, last.desk ?? first.desk);
       return replies;
     });
+  }
+
+  /** STOP is about the person, not the parcel: it covers every chat they have open and every later one. */
+  async #silence(id: string, shipment: Row): Promise<void> {
+    const person = [shipment.account_id, shipment.person_hash];
+    const others = await this.db.tx(async (q) => {
+      await q.query("insert into opt_outs (account_id, person_hash, awb) values ($1,$2,$3) on conflict do nothing", [...person, shipment.awb]);
+      await q.query("update shipments set opted_out=true where account_id=$1 and person_hash=$2", person);
+      const rows = await q.query(
+        `update conversations set phase='opted_out', state=jsonb_set(state, '{phase}', '"opted_out"'), reminder_at=null, handoff_at=null, desk_reason=null, desk_since=null
+         where id <> $3 and phase <> 'opted_out' and shipment_id in (select id from shipments where account_id=$1 and person_hash=$2) returning id, shipment_id`,
+        [...person, id],
+      );
+      for (const r of rows) await this.event(q, r.shipment_id, r.id, "system", "opted_out", `STOP received in the chat about ${shipment.awb}`);
+      return rows;
+    });
+    for (const r of others) this.#changed(r.id);
   }
 
   async #understand(c: Row, shipment: Row, state: ChatState, text: string): Promise<{ u: Understanding; usage: LlmUsage | null }> {

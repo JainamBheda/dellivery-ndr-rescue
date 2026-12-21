@@ -77,10 +77,10 @@ export async function conversationDetail(db: Db, c: Row, s: Row): Promise<Row> {
 
 export async function metrics(db: Db, channelCostInr: number, source?: string): Promise<Row> {
   const p = [sources(source), RESCUED];
-  // One row per failed delivery (its latest chat), so opening a second chat cannot inflate the numbers.
+  // One row per failed delivery, so a second chat neither inflates the numbers nor hides a rescue.
   const latest = `with latest as (
     select distinct on (c.shipment_id, c.ndr_id) c.*, s.reason_code, s.attempted_at from conversations c join shipments s on s.id=c.shipment_id
-    where c.source = any($1) and c.contacted_at is not null order by c.shipment_id, c.ndr_id, c.created_at desc)`;
+    where c.source = any($1) and c.contacted_at is not null order by c.shipment_id, c.ndr_id, (c.resolved_at is not null) desc, c.created_at desc, c.id)`;
   const [head, byReason, byLang, byOutcome, writes] = await Promise.all([
     db.query(
       `${latest} select count(*)::int as contacted,

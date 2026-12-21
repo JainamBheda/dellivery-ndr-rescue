@@ -94,7 +94,7 @@ export function parseAddress(raw: string, expecting = false): AddressParts | nul
   if (pin.badPincode) out.badPincode = pin.badPincode;
   if (pin.match) text = text.replace(pin.match, " , ");
 
-  text = text.replace(LEAD_IN, "").replace(LEAD_IN, "");
+  text = keepPlaceParts(text).replace(LEAD_IN, "");
   if (NO_LANDMARK.test(text)) {
     out.landmark = "";
     text = text.replace(NO_LANDMARK, " ");
@@ -122,6 +122,25 @@ export function parseAddress(raw: string, expecting = false): AddressParts | nul
 
   if (!out.line1 && out.city && !out.pincode && out.landmark === undefined && !out.badPincode) return null;
   return Object.keys(out).length ? out : null;
+}
+
+/** Words that make a part of the message a request rather than part of an address. */
+const REQUEST = word(
+  "today|tomorrow|tmrw|day after|morning|afternoon|evening|night|noon|come|deliver|send|thanks?|please|cash|upi|online|" +
+  "aaj|kal|parso|subah|dopahar|shaam|sham|raat|baje|bhej\\p{L}*|aana|aao|aa jao|chahiye|" +
+  "आज|कल|परसों|सुबह|दोपहर|शाम|रात|बजे|भेज\\S*|आना|आइए|चाहिए|" +
+  "இன்று|நாளை\\S*|காலை\\S*|மதிய\\S*|மாலை\\S*|வாருங்கள்|அனுப்பு\\S*",
+);
+const ABBREVIATION = /(?<![\p{L}])(h|no|st|dr|rd|nr|opp|apt|bldg|sec|ph|mr|mrs|smt|shri|sri)\.\s*/giu;
+
+/** Drops the sentences and clauses that are not about the place: "I have shifted", "come tomorrow evening". */
+function keepPlaceParts(text: string): string {
+  const sentences = text.replace(ABBREVIATION, "$1 ").split(/[.।!?\n;]+(?:\s+|$)/u).map((x) => x.trim()).filter(Boolean);
+  const placeLike = sentences.filter((x) => PLACE_WORD.test(x) || /\d/.test(x) || LANDMARK.some((re) => re.test(x)));
+  return (placeLike.length ? placeLike : sentences)
+    .map((x) => x.replace(LEAD_IN, "").split(",").filter((c) => !(REQUEST.test(c) && !PLACE_WORD.test(c))).join(","))
+    .filter((x) => x.trim())
+    .join(", ");
 }
 
 export const hasHouseNumber = (line1: string): boolean => /\d/.test(line1);

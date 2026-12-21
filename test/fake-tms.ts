@@ -41,8 +41,8 @@ export class FakeTms {
       attempted_at: new Date().toISOString(),
       payment_mode: "COD",
       cod_amount: 549,
-      customer: { name: "Kavya Sharma", phone: String(9100000000 + n), preferred_language: "en" },
-      address: { line1: "108, Civil Lines", city: "Mumbai", pincode: "400013" },
+      customer: { name: "Nandini Testwala", phone: String(9100000000 + n), preferred_language: "en" },
+      address: { line1: "27, Rose Garden", city: "Mumbai", pincode: "400013" },
       items: [{ sku: "SKU1", name: "Kurta", qty: 1 }],
       status: "open",
       ...over,
@@ -102,7 +102,7 @@ export class FakeTms {
     if (method === "POST" && u.pathname === "/v1/sandbox/ndr") {
       const e = this.add({
         reason_code: body.reason_code,
-        customer: { name: body.customer_name, phone: "9167021521", preferred_language: body.language ?? null },
+        customer: { name: body.customer_name, phone: "9000012345", preferred_language: body.language ?? null },
       });
       return { status: 201, body: e };
     }

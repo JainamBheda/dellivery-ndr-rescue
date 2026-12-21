@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+
 /** Postgres in production, embedded Postgres (PGlite) for local runs and tests. Same SQL either way. */
 export type Row = Record<string, any>;
 export interface Queryable {
@@ -177,6 +179,7 @@ async function openPostgres(url: string): Promise<Opened> {
 
 async function openEmbedded(dataDir?: string): Promise<Opened> {
   const { PGlite } = await import("@electric-sql/pglite");
+  if (dataDir) await mkdir(dataDir, { recursive: true });
   const lite = await PGlite.create(dataDir);
   return {
     async query(sql, params = []) {

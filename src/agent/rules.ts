@@ -70,6 +70,10 @@ const RULES: Rule[] = [
   [/(?:இனி\s+|எனக்கு\s+|இது\s+|இப்போது\s+)*(?:வேண்டாம்|வேணாம்|தேவையில்லை)|(?:ஆர்டரை\s+|பார்சலை\s+)?(?:ரத்து|கேன்சல்)(?:\s+(?:செய்[\p{L}\p{M}]*|பண்ணு[\p{L}\p{M}]*))?|திருப்பி\s*(?:அனுப்[\p{L}\p{M}]*|எடு[\p{L}\p{M}]*)?|திரும்ப\s+அனுப்[\p{L}\p{M}]*/iu, { refuses: true }],
   [word("(?:enakku |idhu |ini )*(?:vendaam|vendam|venam|venaam|vena|thevai ?illai)"), { refuses: true }],
 
+  // --- how much? Read before payment, so "how much do I have to pay" is not a request to pay online ---
+  [word("(?:how much|what(?: is|'s)? the (?:amount|price|cost|total)|what amount)(?: (?:is it|do i|should i|to pay|have to|need to|pay|is|the|for|this|it|cash|online))*|(?:kitna|kitne|kitni)(?: (?:paisa|paise|rupay|rupaye|amount|dena|hai|ka|pay|karna|hoga|total))*|(?:कितना|कितने|कितनी)(?: (?:पैसा|पैसे|रुपये|देना|है|देने|हैं|का|होगा|भुगतान))*"), { question: "amount" }],
+  [/எவ்வளவு[\p{L}\p{M}]*(?:\s+(?:பணம்|ரூபாய்|கட்ட|வேண்டும்|தர))*/iu, { question: "amount" }],
+
   // --- payment ---
   [word("(?:can|could|may|shall|will) (?:i|we) (?:pay|do|make)(?: the| a| an)? ?(?:payment |it )?(?:online|by upi|via upi|with upi|by card|through upi|upi|gpay|phonepe|paytm)(?: instead| now| please)*"), { prepaid: true }],
   [word("(?:(?:please |pls |just )?(?:send|share|give|bhej|bhejo|de|dedo)(?: me| the| a| an| your)* )?(?:upi|payment|pay|online|gpay|g pay|google pay|phonepe|phone pe|paytm|qr|qr code|prepaid)(?: (?:link|payment|pay|id|qr|code|se|karna|karta|karti|karunga|karungi|kar|sakta|sakti|sakte|hoon|hun|hu|hai|kya|bhej|bhejo|bhejiye|do|de|dunga|dungi|dena|ka|ki|instead|now|please|option|karo|chahiye|only))*"), { prepaid: true }],
@@ -114,8 +118,6 @@ const RULES: Rule[] = [
   // --- questions we can answer from the shipment ---
   [word("(?:what|which)(?: is| was|'s)?(?: (?:this|the|my|in|it))* ?(?:order|parcel|product|item|package)(?: (?:is this|about|is it|for|was it|exactly))*|what (?:did i order|is in (?:it|the parcel))|(?:kaun ?sa|kya|konsa|kis cheez ka) (?:order|parcel|saman|samaan|product)(?: (?:hai|tha|he|ka))*|(?:order|parcel) (?:me|mein) kya(?: hai)?|(?:कौन सा|क्या|किस चीज का) (?:ऑर्डर|पार्सल|सामान)(?: (?:है|था))?|(?:ऑर्डर|पार्सल) में क्या(?: है)?"), { question: "order" }],
   [/(?:என்ன|எந்த)\s+(?:ஆர்டர்|பார்சல்|பொருள்)[\p{L}\p{M}]*/iu, { question: "order" }],
-  [word("(?:how much|what(?: is|'s)? the (?:amount|price|cost|total)|what amount)(?: (?:is it|do i|should i|to pay|have to|need to|pay|is|the|for|this|it))*|(?:kitna|kitne|kitni)(?: (?:paisa|paise|rupay|rupaye|amount|dena|hai|ka|pay|karna|hoga|total))*|(?:कितना|कितने|कितनी)(?: (?:पैसा|पैसे|रुपये|देना|है|देने|हैं|का|होगा|भुगतान))*"), { question: "amount" }],
-  [/எவ்வளவு[\p{L}\p{M}]*(?:\s+(?:பணம்|ரூபாய்|கட்ட|வேண்டும்|தர))*/iu, { question: "amount" }],
   [word("who (?:is this|are you|r u|is it)|which company|where are you (?:calling|messaging) from|are you (?:a )?(?:bot|robot|human|real|ai)|(?:kaun|kon)(?: (?:ho|hai|bol|raha|rahe|hain|aap|tum))+|(?:aap|tum) (?:kaun|kon)(?: ho| hain| hai)?|(?:आप |तुम )?कौन (?:हो|हैं|है|बोल रहे हैं|बोल रहा है)"), { question: "who" }],
   [/(?:நீங்கள்\s+|நீங்க\s+)?யார்(?:\s+(?:நீங்கள்|நீங்க|பேசுவது|இது))?/iu, { question: "who" }],
   [word("when (?:will|is|are|can)(?: (?:it|my|the|you|parcel|order|be|delivery|come|deliver|delivered|arrive|coming|reach|i|get))*|where is(?: (?:my|the|it|parcel|order|package|delivery))*|kab(?: (?:aayega|aaega|ayega|tak|milega|aaoge|aa|raha|hai|deliver|hoga|aayegi))*|kahan (?:hai|h)(?: (?:mera|parcel|order))*|कब(?: (?:आएगा|आयेगा|तक|मिलेगा|आओगे|आएंगे|होगी))*"), { question: "when" }],
@@ -191,6 +193,9 @@ const ADDRESS_GLUE = word(
   "giu",
 );
 
+/** Labels people of every language put around an address. */
+const ADDRESS_LABEL = word("near|opp|opposite|behind|beside|landmark|pin ?code|pin|address|house|flat|no|city|sorry", "giu");
+
 export interface RuleResult {
   u: Understanding;
   /** True when no meaningful words were left over and nothing conflicted. */
@@ -207,6 +212,8 @@ export function understandByRules(raw: string, ctx: { expectingAddress?: boolean
     const a = u.address;
     // Cut the address out so "2nd Cross" is not read as the 2nd of the month.
     for (const v of [a.line1, a.landmark, a.badPincode]) if (v) text = text.replace(v, " ");
+    // Everyone in India writes addresses in Latin letters, so an address alone does not mean "answer in English".
+    if (u.lang === "en" && (text.replace(a.city ?? "", " ").replace(ADDRESS_LABEL, " ").match(/[a-z]{2,}/gi) ?? []).length < 2) u.lang = null;
     text = text
       .replace(/(?<!\d)[1-9]\d{2}[ -]?\d{3}(?!\d)/g, " ")
       .replace(ADDRESS_GLUE, " ")

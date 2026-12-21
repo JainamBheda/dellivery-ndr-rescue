@@ -68,8 +68,8 @@ for (const [i, s] of samples.entries()) {
   const remarks = REMARK[s.reason_code]!;
   const ndr = tms.add({
     awb: `DLVEVAL${100000 + i}`, ndr_id: `NDREVAL${i}`, brand: s.brand, reason_code: s.reason_code, courier_remark: remarks[i % remarks.length]!,
-    customer: { name: "Kavya Sharma", phone: String(9100000000 + i), preferred_language: null },
-    address: { line1: "108, Civil Lines", city: s.city, pincode: FILE_PIN[s.city]! },
+    customer: { name: "Nandini Testwala", phone: String(9100000000 + i), preferred_language: null },
+    address: { line1: "27, Rose Garden", city: s.city, pincode: FILE_PIN[s.city]! },
   });
   const chat = await service.startForAwb(account, ndr.awb, "eval");
 

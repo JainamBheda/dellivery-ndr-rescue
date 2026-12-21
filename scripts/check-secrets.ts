@@ -23,6 +23,10 @@ if (existsSync("ndr_events.jsonl")) {
 }
 const banned = /(^|\/)(\.env(\.(?!example$).+)?|ndr_events\.jsonl|client_brief\.md|kickoff_transcript\.md|Problem_Statment\.txt|.+\.(pem|key))$/;
 
+/** Phone numbers also get typed as "98765 43210" or in Hindi and Tamil digits. */
+const latinDigits = (t: string) =>
+  t.replace(/[\u0966-\u096f]/g, (c) => String(c.charCodeAt(0) - 0x966)).replace(/[\u0be6-\u0bef]/g, (c) => String(c.charCodeAt(0) - 0xbe6)).replace(/(?<=\d{5})[ -](?=\d{5})/g, "");
+
 const found = new Set<string>();
 let commit = "", file = "";
 const history = git("log", "--all", "-p", "--no-color", "--no-ext-diff", "--format=commit %H%n%B");
@@ -33,7 +37,7 @@ for (const line of `${history}\ncommit staged\n${git("diff", "--cached", "--no-c
   if (banned.test(file)) found.add(`${commit} ${file}: this file must not be in the repo`);
   if (line.startsWith("-")) continue;
   for (const [name, re] of patterns) if (re.test(line)) found.add(`${commit} ${file}: ${name}`);
-  for (const digits of line.match(/\d{10}/g) ?? []) if (literals.has(digits)) found.add(`${commit} ${file}: ${literals.get(digits)}`);
+  for (const digits of latinDigits(line).match(/\d{10}/g) ?? []) if (literals.has(digits)) found.add(`${commit} ${file}: ${literals.get(digits)}`);
   for (const [value, name] of literals) if (value.length !== 10 && line.includes(value)) found.add(`${commit} ${file}: ${name}`);
 }
 if (found.size) {

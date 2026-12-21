@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Your delivery</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="phone">
+    <main class="wa">
+      <header>
+        <div class="avatar" id="avatar" aria-hidden="true"></div>
+        <div>
+          <h2 id="title">Your delivery</h2>
+          <p class="small" id="subtitle"></p>
+        </div>
+      </header>
+      <div class="bubbles" id="bubbles" role="log" aria-live="polite" aria-label="Messages"></div>
+      <div class="quick" id="quick"></div>
+      <form class="composer" id="composer">
+        <input id="text" autocomplete="off" maxlength="2000" placeholder="Type a message" aria-label="Message">
+        <button class="primary">Send</button>
+      </form>
+    </main>
+    <aside class="side" id="side" hidden>
+      <h2>What the TMS shows now</h2>
+      <dl class="facts" id="facts"></dl>
+      <p class="muted small">This panel is for testers. A real customer only sees the chat.</p>
+      <p class="small"><a href="/">Start another chat</a><br><a href="/ops">Open the ops console</a></p>
+    </aside>
+  </div>
+  <script type="module" src="/chat.js"></script>
+</body>
+</html>

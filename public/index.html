@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery NDR rescue</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <main class="landing">
+    <div>
+      <h1>Rescue failed deliveries over chat</h1>
+      <p class="lede">When a cash-on-delivery attempt fails, this agent messages the customer in their language, fixes the problem, and writes the result to the transport system. The desk can watch every chat and step in.</p>
+    </div>
+    <div class="split">
+      <form class="panel" id="start">
+        <h2>Try it as a customer</h2>
+        <p class="muted small">This creates a fresh failed delivery in the TMS sandbox and opens its chat. Reply in any of the four languages, whatever you pick here.</p>
+        <label>Why did the delivery fail?
+          <select name="reason_code">
+            <option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option>
+            <option value="ADDRESS_ISSUE">Address issue</option>
+            <option value="COD_NOT_READY">Cash was not ready</option>
+            <option value="CUSTOMER_REFUSED">Customer refused</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">Asked for a later day</option>
+          </select>
+        </label>
+        <label>First message in
+          <select name="language">
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+            <option value="ta">Tamil</option>
+          </select>
+        </label>
+        <label>Customer name
+          <input name="customer_name" value="Asha Rao" maxlength="40" autocomplete="off">
+        </label>
+        <p class="error" id="error" role="alert" hidden></p>
+        <button class="primary">Start chat</button>
+      </form>
+      <section class="panel">
+        <h2>For the NDR desk</h2>
+        <p>Live chats, filters, takeover, the timeline of each shipment, and metrics.</p>
+        <p><a href="/ops">Open the ops console</a></p>
+        <h2>Things to try</h2>
+        <ul class="small">
+          <li>"kal nahi, parso shaam ko aana"</li>
+          <li>"Give me 10% discount and I will take it"</li>
+          <li>An address with a five-digit pincode</li>
+          <li>"STOP", then keep writing</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/index.js"></script>
+</body>
+</html>

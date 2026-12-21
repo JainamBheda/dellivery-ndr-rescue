@@ -1,0 +1,30 @@
+# Render blueprint. Render asks for the three "sync: false" values when you deploy; they are never stored in git.
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_SECRET
+        generateValue: true
+      - key: EVAL_API_ENABLED
+        value: "true"
+      - key: DEMO_LOGINS
+        value: "true"
+      - key: KEEP_AWAKE
+        value: "true"

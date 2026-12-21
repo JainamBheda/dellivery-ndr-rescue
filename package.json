@@ -8,11 +8,12 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/main.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "eval": "node --env-file-if-exists=.env eval/run.ts",
+    "tms:key": "node scripts/tms-key.ts",
     "check:secrets": "node scripts/check-secrets.ts"
   },
   "dependencies": {

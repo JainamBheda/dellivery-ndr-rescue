@@ -14,7 +14,9 @@ Problem_Statment.txt
 # local
 node_modules/
 dist/
-data/
+/data/
+/sample_conversations.jsonl
+/eval/results-*.json
 coverage/
 *.log
 .idea/

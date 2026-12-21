@@ -295,7 +295,7 @@ async function uncontacted(page = 1) {
   view.replaceChildren(h("div", { class: "pad" },
     h("div", {}, h("h1", {}, `${total} failed deliveries not contacted`), h("p", { class: "muted" }, `The agent messages recent failures by itself between ${from}:00 and ${to}:00. Start older ones by hand.`)),
     h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Customer", "Brand", "Reason", "Failed", "Attempt"].map((x) => h("th", {}, x)), h("th", { class: "num" }, "Amount"), h("th", {}))),
-      h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, r.customer_name, h("div", { class: "small muted" }, `${r.awb}, ${r.city}`)), h("td", {}, r.brand), h("td", {}, REASON[r.reason_code]), h("td", { class: "num" }, stamp(r.attempted_at)), h("td", {}, String(r.attempt_no)), h("td", { class: "num" }, `₹${r.amount}`),
+      h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, r.customer_name, h("div", { class: "small muted" }, `${r.awb}, ${r.city}`)), h("td", {}, r.brand), h("td", {}, REASON[r.reason_code]), h("td", {}, stamp(r.attempted_at)), h("td", {}, String(r.attempt_no)), h("td", { class: "num" }, `₹${r.amount}`),
         h("td", {}, h("button", { onclick: async (e) => { e.target.disabled = true; try { location.hash = `chats/${(await api(`/api/ops/shipments/${r.id}/start`, { method: "POST", body: {} })).id}`; } catch (err) { e.target.disabled = false; oops(err); } } }, "Start chat"))))))),
     pages > 1 ? h("div", { class: "checks" }, h("button", { disabled: page <= 1, onclick: () => uncontacted(page - 1).catch(oops) }, "Newer"), h("span", { class: "small muted num" }, `Page ${page} of ${pages}`), h("button", { disabled: page >= pages, onclick: () => uncontacted(page + 1).catch(oops) }, "Older")) : null));
 }

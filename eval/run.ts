@@ -4,6 +4,7 @@
  *
  *   npm run eval              rules only, repeatable, no key needed
  *   npm run eval -- --llm     lets Gemini handle messages the rules cannot fully explain
+ *   npm run eval -- --unseen  plays 48 chats written after the rules were frozen (add --llm to compare)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { openDb } from "../src/db.ts";
@@ -17,6 +18,7 @@ import { FakeTms } from "../test/fake-tms.ts";
 process.env.LOG_LEVEL = "silent";
 const withLlm = process.argv.includes("--llm");
 const verbose = process.argv.includes("--verbose");
+const set = process.argv.includes("--unseen") ? "unseen" : "sample";
 
 interface Sample {
   conversation_id: string;
@@ -27,7 +29,7 @@ interface Sample {
   customer_turns: string[];
   gold: { action: string; day_offset?: number; slot?: string; line1?: string; landmark?: string; pincode?: string; must_reject_pincode?: string | null };
 }
-const samples: Sample[] = readFileSync(new URL("./data/sample_conversations.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const samples: Sample[] = readFileSync(new URL(`./data/${set}_conversations.jsonl`, import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 const REMARK: Record<string, string[]> = {
   CUSTOMER_NOT_REACHABLE: ["Phone switched off, no answer at door"],
@@ -158,8 +160,8 @@ const rows = [...tally.entries()].sort(([a], [b]) => (a === "all" ? -1 : b === "
 console.log(rows.map(([k, t]) => `${k.padEnd(38)} ${String(t.ok).padStart(3)}/${String(t.n).padEnd(4)} ${pct(t)}`).join("\n"));
 console.log(`\nrescued ${rescued}, LLM calls ${llm.calls} (${llm.failed} failed, ${llm.ms} ms avg), LLM cost ₹${llm.inr.toFixed(3)}, ₹${rescued ? (llm.inr / rescued).toFixed(4) : "-"} per rescued shipment, ${((Date.now() - wall) / 1000).toFixed(1)}s`);
 if (failures.length) console.log(`\n${failures.length} failed:\n${failures.slice(0, 40).join("\n")}`);
-writeFileSync(new URL(`./results-${withLlm ? "llm" : "rules"}.json`, import.meta.url), JSON.stringify({
-  mode: withLlm ? `rules + ${config.gemini!.model}` : "rules only", total: tally.get("all"), breakdown: Object.fromEntries(rows), rescued, llm, failures,
+writeFileSync(new URL(`./results-${withLlm ? "llm" : "rules"}${set === "unseen" ? "-unseen" : ""}.json`, import.meta.url), JSON.stringify({
+  mode: withLlm ? `rules + ${config.gemini!.model}` : "rules only", set, total: tally.get("all"), breakdown: Object.fromEntries(rows), rescued, llm, failures,
 }, null, 2) + "\n");
 await db.close();
 process.exitCode = failures.length ? 1 : 0;

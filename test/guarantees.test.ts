@@ -121,11 +121,12 @@ test("the desk is held to the same rule; only an explicit replace books again", 
 
 test("STOP in many forms, and things that only look like it", () => {
   for (const t of ["STOP", "stop", "Stop.", " STOP!! ", "please stop", "stop messaging me", "don't message me again", "unsubscribe",
-    "stop bhejna band karo", "message mat karo", "msg band karo", "मैसेज मत भेजो", "संदेश बंद करो", "மெசேஜ் அனுப்ப வேண்டாம்", "do not contact me"]) {
+    "stop bhejna band karo", "message mat karo", "msg band karo", "मैसेज मत भेजो", "संदेश बंद करो", "மெசேஜ் அனுப்ப வேண்டாம்", "do not contact me",
+    "mujhe aage se koi message nahi chahiye", "आगे से मुझसे संपर्क मत करना", "இனிமேல் என்னை தொடர்பு கொள்ள வேண்டாம்"]) {
     assert.ok(isOptOut(t), t);
   }
   for (const t of ["stop wasting my time", "near bus stop, sector 12", "Pagal ho kya, baar baar message kyun", "the courier did not stop at my house",
-    "परेशान मत करो", "don't come tomorrow", "call me before delivery"]) {
+    "परेशान मत करो", "don't come tomorrow", "call me before delivery", "call nahi chahiye, message pe baat karo", "mujhe parcel nahi chahiye"]) {
     assert.ok(!isOptOut(t), t);
   }
 });
@@ -264,6 +265,22 @@ test("a busy or slow Gemini gets one more try within the time budget, a bad requ
   assert.deepEqual(await run([hang, ok], { timeoutMs: 30, budgetMs: 3_000 }), { calls: 2, wants: true, ok: true, error: "answered on try 2, after TimeoutError" });
   // Not enough time left for a second try: the rules answer instead of keeping the customer waiting.
   assert.deepEqual(await run([hang, ok], { timeoutMs: 30, budgetMs: 1_000 }), { calls: 1, wants: null, ok: false, error: "TimeoutError" });
+
+  // With a fallback, the second try goes to the other model and is priced as that model.
+  const urls: string[] = [];
+  const llm = new Gemini({
+    apiKey: "k", model: "main", usdPerMInput: 1, usdPerMOutput: 1, inrPerUsd: 100, fallback: { model: "spare", usdPerMInput: 2, usdPerMOutput: 2 },
+    fetch: (async (url: unknown) => {
+      urls.push(String(url));
+      if (urls.length === 1) return busy();
+      const r = (await ok().json()) as object;
+      return Response.json({ ...r, usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 0 } });
+    }) as typeof fetch,
+  });
+  const { u, usage } = await llm.label([{ from: "customer", text: "x" }], "");
+  assert.deepEqual(urls.map((x) => x.match(/models\/(\w+):/)?.[1]), ["main", "spare"]);
+  assert.equal(u?.wants, true);
+  assert.deepEqual([usage!.model, usage!.error, usage!.costInr], ["spare", "answered on try 2, after main HTTP 503", 0.2]);
 });
 
 test("model output is treated as untrusted", () => {

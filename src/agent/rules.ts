@@ -16,9 +16,11 @@ const OPT_OUT = [
   word("unsubscribe|opt me out"),
   word("(?:message|msg|messages|sms|call|phone|contact|whatsapp)(?: karna| bhejna| krna)? (?:mat (?:karo|karna|kro|bhejo|bhejna|kijiye)|band (?:karo|kar do|kro|kijiye))"),
   word("(?:mat|na) (?:bhejo|bhejna) (?:message|msg|sms)"),
-  word("(?:मैसेज|संदेश|सन्देश|मेसेज|एसएमएस|कॉल|फोन)(?: भेजना| करना)? (?:मत (?:भेजो|भेजिए|भेजना|करो|करिए|कीजिए|करना)|बंद (?:करो|करें|कर दो|कीजिए|कर दीजिए))"),
+  // "Koi message nahi chahiye" is about the messages. Not calls: "call nahi chahiye, message pe baat karo".
+  word("(?:koi |aur |ek bhi )?(?:message|messages|msg|msgs|sms)(?: bhi)? (?:nahi|nahin|nhi) (?:chahiye|chaiye|chahie|bhejna|bhejo)"),
+  word("(?:मैसेज|संदेश|सन्देश|मेसेज|एसएमएस|कॉल|फोन|संपर्क)(?: भेजना| करना)? (?:मत (?:भेजो|भेजिए|भेजना|करो|करिए|कीजिए|करना)|बंद (?:करो|करें|कर दो|कीजिए|कर दीजिए))"),
   word("(?:मेसेज|मैसेज|संदेश) (?:नहीं चाहिए|न भेजें|ना भेजें)"),
-  /(?:மெசேஜ்|செய்தி|குறுஞ்செய்தி|அழைப்பு|மேசேஜ்)[\p{L}\p{M}]*\s+(?:அனுப்ப\s*வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதே|வேண்டாம்|நிறுத்து[\p{L}\p{M}]*)/iu,
+  /(?:மெசேஜ்|செய்தி|குறுஞ்செய்தி|அழைப்பு|மேசேஜ்|தொடர்பு(?:\s*கொள்ள)?)[\p{L}\p{M}]*\s+(?:அனுப்ப\s*வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதே|வேண்டாம்|நிறுத்து[\p{L}\p{M}]*)/iu,
   word("(?:message|msg) (?:anuppa ?venda?m|anupadhinga|anuppadhinga|panna ?venda?m|panadhinga)"),
 ];
 export const isOptOut = (raw: string): boolean => {
@@ -53,7 +55,7 @@ const half = (s?: string) => (s ? (s.toLowerCase().startsWith("a") ? ("am" as co
 const RULES: Rule[] = [
   // --- bargaining: checked first so "10% discount do toh kal le lunga" is not a booking ---
   [word("(?:give|offer|get|want|need|apply)?(?: me)?(?: a| an| some| any)?\\s*(?:\\d+\\s*(?:%|percent|rs|rupees|/-)?\\s*)?(?:discount|disc|cashback|cash back|coupon|voucher|compensation|rebate|refund|free delivery|money back|less price)(?: do| de do| dedo| milega| chahiye| kar do| please)*"), { bargain: true }],
-  [word("(?:छूट|डिस्काउंट|रिफंड|कैशबैक|मुआवजा|पैसे वापस)(?: दो| दीजिए| चाहिए| मिलेगी| मिलेगा| दे दो)*"), { bargain: true }],
+  [word("(?:छूट(?! (?:गया|गई|गयी|गए))|डिस्काउंट|रिफंड|कैशबैक|मुआवजा|पैसे वापस)(?: दो| दीजिए| चाहिए| मिलेगी| मिलेगा| दे दो)*"), { bargain: true }],
   [/(?<![\p{L}\p{M}])(?:தள்ளுபடி|ரீஃபண்ட்|டிஸ்கவுண்ட்|பணத்தை திருப்பி|பணம் திரும்ப|இழப்பீடு)[\p{L}\p{M}]*/iu, { bargain: true }],
   [word("(?:paise|price|rate|amount) (?:kam|thoda kam|less|reduce)(?: karo| kar do| kardo)?|(?:reduce|lower|cut) (?:the )?(?:price|amount|rate)|sasta (?:karo|kar do|do)"), { bargain: true }],
 
@@ -64,10 +66,10 @@ const RULES: Rule[] = [
   [/(?:நான்\s+)?(?:இதை\s+|இந்த\s+|எதையும்\s+)*(?:ஆர்டர்|ஆர்டரை)\s+(?:செய்யவில்லை|செய்யல|பண்ணல|பண்ணவில்லை|கொடுக்கவில்லை|போடவில்லை)|என்\s+ஆர்டர்\s+இல்லை/iu, { refuses: true, notOrdered: true }],
   [word("(?:naan )?(?:idha |indha )?order (?:pannala|pannalai|panala|seyyavillai|podala)"), { refuses: true, notOrdered: true }],
 
-  [word("(?:i |we )?(?:do not|don't|dont|no longer|not) (?:want|need|require)(?: (?:it|this|that|the|order|parcel|product|item|any|anymore|any more|now|delivery))*|not interested(?: anymore| any more)?|(?:please )?(?:return|cancel|reject)(?: (?:it|this|the|my|order|parcel|product|item|please|now|back|to seller))*|(?:take|send) (?:it |this |the parcel |the order )?back|changed my mind"), { refuses: true }],
-  [word("(?:ab |mujhe |hume |humko |ye |yeh |abhi )*(?:nahi|nahin|nai|nhi) (?:chahiye|chaiye|chahie|lena|lunga|lungi|mangta|leni)(?: hai| ab| mujhe| ye| yeh)*|(?:order |parcel |ise |isko )?(?:cancel|return|wapas|vapas|vapis|wapis)(?: (?:kar|karo|karna|kardo|do|le|jao|jaiye|bhej|bhejo|dijiye|kijiye|hai|chahiye|karwa|please))*"), { refuses: true }],
-  [word("(?:अब |मुझे |हमें |यह |ये )*(?:नहीं|नही) (?:चाहिए|लेना|लूंगा|लूँगा|लूंगी|लूँगी)(?: है| अब)?|(?:ऑर्डर |आर्डर |इसे |पार्सल )?(?:रद्द|कैंसल|कैंसिल|वापस|रिटर्न)(?: (?:कर|करो|करें|कीजिए|दो|दीजिए|ले|जाइए|जाओ|जाएं|भेज|करना|है|करिए))*"), { refuses: true }],
-  [/(?:இனி\s+|எனக்கு\s+|இது\s+|இப்போது\s+)*(?:வேண்டாம்|வேணாம்|தேவையில்லை)|(?:ஆர்டரை\s+|பார்சலை\s+)?(?:ரத்து|கேன்சல்)(?:\s+(?:செய்[\p{L}\p{M}]*|பண்ணு[\p{L}\p{M}]*))?|திருப்பி\s*(?:அனுப்[\p{L}\p{M}]*|எடு[\p{L}\p{M}]*)?|திரும்ப\s+அனுப்[\p{L}\p{M}]*/iu, { refuses: true }],
+  [word("(?:i |we )?(?:do not|don't|dont|no longer|not) (?:want|need|require)(?: (?:it|this|that|the|order|parcel|product|item|any|anymore|any more|now|delivery))*|not interested(?: anymore| any more)?|(?:please )?(?:(?<!(?:will|'ll|shall|i|we|once|when|till|until|after|before) )return|cancel|reject)(?: (?:it|this|the|my|order|parcel|product|item|please|now|back|to seller))*|(?:take|send) (?:it |this |the parcel |the order )?back|changed my mind"), { refuses: true }],
+  [word("(?:ab |mujhe |hume |humko |ye |yeh |abhi )*(?:nahi|nahin|nai|nhi) (?:chahiye|chaiye|chahie|lena|lunga|lungi|mangta|leni)(?: hai| ab| mujhe| ye| yeh)*|(?:order |parcel |ise |isko )?(?:cancel|(?<!(?:will|'ll|shall|i|we|once|when|till|until|after|before) )return|(?:wapas|vapas|vapis|wapis)(?= (?:kar|karo|karna|kardo|do|le|jao|jaiye|bhej|bhejo|dijiye|kijiye|chahiye|karwa|please)(?![\\p{L}])))(?: (?:kar|karo|karna|kardo|do|le|jao|jaiye|bhej|bhejo|dijiye|kijiye|hai|chahiye|karwa|please))*"), { refuses: true }],
+  [word("(?:अब |मुझे |हमें |यह |ये )*(?:नहीं|नही) (?:चाहिए|लेना|लूंगा|लूँगा|लूंगी|लूँगी)(?: है| अब)?|(?:ऑर्डर |आर्डर |इसे |पार्सल )?(?:रद्द|कैंसल|कैंसिल|वापस(?= (?:कर|करो|करें|कीजिए|दो|दीजिए|ले|जाइए|जाओ|जाएं|भेज|करना|करिए)(?![\\p{L}\\p{M}]))|रिटर्न)(?: (?:कर|करो|करें|कीजिए|दो|दीजिए|ले|जाइए|जाओ|जाएं|भेज|करना|है|करिए))*"), { refuses: true }],
+  [/(?:இனி\s+|எனக்கு\s+|இது\s+|இப்போது\s+)*(?:வேண்டாம்|வேணாம்|தேவையில்லை)|(?:ஆர்டரை\s+|பார்சலை\s+)?(?:ரத்து|கேன்சல்)(?:\s+(?:செய்[\p{L}\p{M}]*|பண்ணு[\p{L}\p{M}]*))?|திருப்பி\s*(?:அனுப்[\p{L}\p{M}]*|எடு[\p{L}\p{M}]*)|திரும்ப\s+அனுப்[\p{L}\p{M}]*/iu, { refuses: true }],
   [word("(?:enakku |idhu |ini )*(?:vendaam|vendam|venam|venaam|vena|thevai ?illai)"), { refuses: true }],
 
   // --- how much? Read before payment, so "how much do I have to pay" is not a request to pay online ---
@@ -237,9 +239,19 @@ export function understandByRules(raw: string, ctx: { expectingAddress?: boolean
     }
   }
   const leftovers = text.replace(FILLER, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const conflicting = new Set(days.map((d) => JSON.stringify(d))).size > 1 || slots.size > 1;
+  const twoDays = new Set(days.map((d) => JSON.stringify(d))).size > 1 || slots.size > 1;
+  // A refusal that comes with a delivery time contradicts itself. "I never ordered this" stays a refusal.
+  const refusesButTimes = u.refuses && !u.notOrdered && (days.length > 0 || slots.size > 0);
+  const conflicting = twoDays || refusesButTimes;
 
   if (u.day || u.slot) u.wants = true;
   if (u.refuses) u.wants = false;
+  // Never guess which day was meant, and never send back a parcel someone gave a time for.
+  // The LLM may sort it out; if not, the agent asks again.
+  if (conflicting) {
+    u.day = null;
+    u.slot = null;
+  }
+  if (refusesButTimes) u.refuses = false;
   return { u, explained: leftovers === "" && !conflicting };
 }

@@ -253,7 +253,7 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
     session(req);
     return {
       synced: poller?.synced ?? false, last_poll_at: poller?.lastPollAt ?? null, last_error: poller?.lastError ?? null,
-      llm: config.gemini?.model ?? null, reminder_minutes: config.reminderMinutes, handoff_minutes: config.handoffMinutes, contact_hours: config.contactHours,
+      llm: config.gemini ? [config.gemini.model, config.gemini.fallback?.model].filter(Boolean).join(", then ") : null, reminder_minutes: config.reminderMinutes, handoff_minutes: config.handoffMinutes, contact_hours: config.contactHours,
     };
   });
   app.get("/api/ops/brands", async (req) => {

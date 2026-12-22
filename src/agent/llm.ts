@@ -20,6 +20,8 @@ export interface LlmConfig {
   usdPerMInput: number;
   usdPerMOutput: number;
   inrPerUsd: number;
+  /** Answers the second try, if set. */
+  fallback?: { model: string; usdPerMInput: number; usdPerMOutput: number } | null;
   /** One try. */
   timeoutMs?: number;
   /** Everything, retry included: how long a customer can be kept waiting for a label. */
@@ -27,7 +29,7 @@ export interface LlmConfig {
   fetch?: typeof fetch;
 }
 
-/** Google answers "high demand" (503) or hangs in bursts; one more try often gets through. */
+/** Google answers "high demand" (503) or hangs in bursts; one more try, on another model, usually gets through. */
 const retryable = (error: string) => /^HTTP 5\d\d$/.test(error) || error === "TimeoutError";
 
 const INTENTS = [
@@ -56,7 +58,8 @@ Rules:
 - "kal" about the future is tomorrow, "parso" is day_after_tomorrow. If one day is rejected and another is asked for, return only the one asked for.
 - "yes" means they agree with what the assistant just asked. A yes with a changed detail has both "yes" and the new detail.
 - "asks_discount_or_refund" also covers cashback, free delivery and compensation.
-- "stop_messages" only when they ask not to be contacted again. Anger alone is "abuse".
+- "stop_messages" only when they clearly ask not to be messaged or contacted again, even if they are also angry.
+- Insults, telling us to go away, "stop wasting my time" or "why do you keep messaging" are "abuse", not "stop_messages".
 - "never_ordered" when they say they did not place the order; "does_not_want" when they refuse or cancel.
 - Wanting the parcel, with or without a time, is "schedule".
 - [ADDRESS], [PINCODE], [PHONE] and [NAME] are masked details.
@@ -100,15 +103,17 @@ export class Gemini {
     const errors: string[] = [];
     try {
       for (let attempt = 1; ; attempt++) {
+        const model = attempt > 1 && this.#c.fallback ? this.#c.fallback : this.#c;
         try {
-          const u = await this.#once(prompt, usage, Math.max(1, Math.min(this.#c.timeoutMs ?? 7_000, deadline - Date.now())));
+          const u = await this.#once(prompt, usage, model, Math.max(1, Math.min(this.#c.timeoutMs ?? 6_000, deadline - Date.now())));
           if (errors.length) usage.error = `answered on try ${attempt}, after ${errors.join(", ")}`;
           usage.ok = true;
           this.#failures = 0;
           return { u, usage };
         } catch (err) {
-          errors.push(err instanceof Error ? (err.message.startsWith("HTTP") ? err.message : err.name) : "error");
-          if (attempt >= 2 || !retryable(errors.at(-1)!) || deadline - Date.now() < 2_500) break;
+          const why = err instanceof Error ? (err.message.startsWith("HTTP") ? err.message : err.name) : "error";
+          errors.push(this.#c.fallback ? `${model.model} ${why}` : why);
+          if (attempt >= 2 || !retryable(why) || deadline - Date.now() < 2_500) break;
           await new Promise((r) => setTimeout(r, 250));
         }
       }
@@ -123,10 +128,11 @@ export class Gemini {
     }
   }
 
-  async #once(prompt: string, usage: LlmUsage, timeoutMs: number): Promise<Understanding> {
+  async #once(prompt: string, usage: LlmUsage, m: { model: string; usdPerMInput: number; usdPerMOutput: number }, timeoutMs: number): Promise<Understanding> {
+    usage.model = m.model;
     // generateContent keeps nothing on Google's side; the newer Interactions API stores by default.
     const res = await (this.#c.fetch ?? fetch)(
-      `${this.#c.baseUrl ?? "https://generativelanguage.googleapis.com"}/v1beta/models/${this.#c.model}:generateContent`,
+      `${this.#c.baseUrl ?? "https://generativelanguage.googleapis.com"}/v1beta/models/${m.model}:generateContent`,
       {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": this.#c.apiKey },
@@ -150,7 +156,7 @@ export class Gemini {
     };
     usage.inputTokens = json.usageMetadata?.promptTokenCount ?? 0;
     usage.outputTokens = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
-    usage.costInr = ((usage.inputTokens * this.#c.usdPerMInput + usage.outputTokens * this.#c.usdPerMOutput) / 1e6) * this.#c.inrPerUsd;
+    usage.costInr = ((usage.inputTokens * m.usdPerMInput + usage.outputTokens * m.usdPerMOutput) / 1e6) * this.#c.inrPerUsd;
     const text = json.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
     return toUnderstanding(JSON.parse(text));
   }

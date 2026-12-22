@@ -26,7 +26,14 @@ export interface Config {
   tmsApiKey: string | null;
   tmsPerMinute: number;
   evalApi: boolean;
-  gemini: { apiKey: string; model: string; usdPerMInput: number; usdPerMOutput: number } | null;
+  gemini: {
+    apiKey: string;
+    model: string;
+    usdPerMInput: number;
+    usdPerMOutput: number;
+    /** Gets the second try: Google's overloads rarely hit two models at the same moment. */
+    fallback: { model: string; usdPerMInput: number; usdPerMOutput: number } | null;
+  } | null;
   inrPerUsd: number;
   channelCostInr: number;
   opsUsers: OpsUser[];
@@ -56,6 +63,13 @@ function opsUsers(production: boolean): OpsUser[] {
   return users;
 }
 
+/** GEMINI_FALLBACK_MODEL=none turns it off. */
+function fallbackModel(): NonNullable<Config["gemini"]>["fallback"] {
+  const model = env.GEMINI_FALLBACK_MODEL ?? "gemini-3.1-flash-lite";
+  if (!model || model === "none") return null;
+  return { model, usdPerMInput: num("LLM_FALLBACK_USD_PER_M_INPUT", 0.25), usdPerMOutput: num("LLM_FALLBACK_USD_PER_M_OUTPUT", 1.5) };
+}
+
 export function loadConfig(): Config {
   const production = env.NODE_ENV === "production";
   if (production && !env.APP_SECRET) throw new Error("APP_SECRET is required in production");
@@ -77,6 +91,7 @@ export function loadConfig(): Config {
           model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
           usdPerMInput: num("LLM_USD_PER_M_INPUT", 0.3),
           usdPerMOutput: num("LLM_USD_PER_M_OUTPUT", 2.5),
+          fallback: fallbackModel(),
         }
       : null,
     inrPerUsd: num("INR_PER_USD", 90),

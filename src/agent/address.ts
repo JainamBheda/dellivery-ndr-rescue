@@ -133,12 +133,20 @@ const REQUEST = word(
 );
 const ABBREVIATION = /(?<![\p{L}])(h|no|st|dr|rd|nr|opp|apt|bldg|sec|ph|mr|mrs|smt|shri|sri)\.\s*/giu;
 
+/** "The flat number got missed", "ghar ka number reh gaya tha": a remark about the address, not a part of it. */
+const ABOUT_NOUN = word("number|no|address|pata|पता|नंबर|नम्बर|एड्रेस|முகவரி[\\p{L}\\p{M}]*|எண்[\\p{L}\\p{M}]*");
+const ABOUT_PROBLEM = word(
+  "missing|missed|left out|forgot|forgotten|wrong|incorrect|incomplete|galat|adhura|adhoora|(?:reh|rah|chhut|chhoot|chut) gaya|nahi (?:tha|likha)|" +
+  "गायब|छूट[\\p{L}\\p{M}]*|रह गया|गलत|अधूरा|விடுபட்ட[\\p{L}\\p{M}]*|தவறு|தவறான|இல்லை",
+);
+const aboutAddress = (x: string) => !/\d/.test(x) && ABOUT_NOUN.test(x) && ABOUT_PROBLEM.test(x);
+
 /** Drops the sentences and clauses that are not about the place: "I have shifted", "come tomorrow evening". */
 function keepPlaceParts(text: string): string {
   const sentences = text.replace(ABBREVIATION, "$1 ").split(/[.।!?\n;]+(?:\s+|$)/u).map((x) => x.trim()).filter(Boolean);
-  const placeLike = sentences.filter((x) => PLACE_WORD.test(x) || /\d/.test(x) || LANDMARK.some((re) => re.test(x)));
+  const placeLike = sentences.filter((x) => !aboutAddress(x) && (PLACE_WORD.test(x) || /\d/.test(x) || LANDMARK.some((re) => re.test(x))));
   return (placeLike.length ? placeLike : sentences)
-    .map((x) => x.replace(LEAD_IN, "").split(",").filter((c) => !(REQUEST.test(c) && !PLACE_WORD.test(c))).join(","))
+    .map((x) => x.replace(LEAD_IN, "").split(",").filter((c) => !(REQUEST.test(c) && !PLACE_WORD.test(c)) && !aboutAddress(c)).join(","))
     .filter((x) => x.trim())
     .join(", ");
 }

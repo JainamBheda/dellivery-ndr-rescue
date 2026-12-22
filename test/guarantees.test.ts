@@ -244,6 +244,28 @@ test("if the LLM is down or talks nonsense, rules carry on", async () => {
   }
 });
 
+test("a busy or slow Gemini gets one more try within the time budget, a bad request does not", async () => {
+  const ok = () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ intents: ["schedule"], day: "tomorrow", slot: null, hour: null, language: "en" }) }] } }] });
+  const hang = (_url: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+  const run = async (answers: ((url: unknown, init?: RequestInit) => Promise<Response> | Response)[], o: { timeoutMs?: number; budgetMs?: number } = {}) => {
+    let calls = 0;
+    const llm = new Gemini({
+      apiKey: "k", model: "m", usdPerMInput: 0, usdPerMOutput: 0, inrPerUsd: 90, ...o,
+      fetch: (async (url: unknown, init?: RequestInit) => answers[Math.min(calls++, answers.length - 1)]!(url, init)) as typeof fetch,
+    });
+    const { u, usage } = await llm.label([{ from: "customer", text: "x" }], "");
+    return { calls, wants: u?.wants ?? null, ok: usage!.ok, error: usage!.error };
+  };
+  const busy = () => new Response("high demand", { status: 503 });
+  assert.deepEqual(await run([busy, ok]), { calls: 2, wants: true, ok: true, error: "answered on try 2, after HTTP 503" });
+  assert.deepEqual(await run([busy]), { calls: 2, wants: null, ok: false, error: "HTTP 503, then HTTP 503" });
+  assert.deepEqual(await run([() => new Response("bad", { status: 400 })]), { calls: 1, wants: null, ok: false, error: "HTTP 400" });
+  assert.deepEqual(await run([() => new Response("slow down", { status: 429 })]), { calls: 1, wants: null, ok: false, error: "HTTP 429" });
+  assert.deepEqual(await run([hang, ok], { timeoutMs: 30, budgetMs: 3_000 }), { calls: 2, wants: true, ok: true, error: "answered on try 2, after TimeoutError" });
+  // Not enough time left for a second try: the rules answer instead of keeping the customer waiting.
+  assert.deepEqual(await run([hang, ok], { timeoutMs: 30, budgetMs: 1_000 }), { calls: 1, wants: null, ok: false, error: "TimeoutError" });
+});
+
 test("model output is treated as untrusted", () => {
   const u = toUnderstanding({ intents: ["schedule", "DROP TABLE"], day: "someday", slot: "midnight", hour: 99, language: "fr" });
   assert.deepEqual([u.wants, u.day, u.slot, u.lang], [true, null, null, null]);

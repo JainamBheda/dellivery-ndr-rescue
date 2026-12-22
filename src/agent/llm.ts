@@ -20,9 +20,15 @@ export interface LlmConfig {
   usdPerMInput: number;
   usdPerMOutput: number;
   inrPerUsd: number;
+  /** One try. */
   timeoutMs?: number;
+  /** Everything, retry included: how long a customer can be kept waiting for a label. */
+  budgetMs?: number;
   fetch?: typeof fetch;
 }
+
+/** Google answers "high demand" (503) or hangs in bursts; one more try often gets through. */
+const retryable = (error: string) => /^HTTP 5\d\d$/.test(error) || error === "TimeoutError";
 
 const INTENTS = [
   "schedule", "address_change", "pay_online", "will_pay_cash", "does_not_want", "never_ordered", "yes", "no", "asks_discount_or_refund",
@@ -89,42 +95,24 @@ export class Gemini {
     if (Date.now() < this.#openUntil) return { u: null, usage: null };
     const prompt = `${context}\n\nConversation:\n${lines.map((l) => `${l.from}: ${l.text}`).join("\n")}`;
     const started = Date.now();
+    const deadline = started + (this.#c.budgetMs ?? 12_000);
     const usage: LlmUsage = { model: this.#c.model, inputTokens: 0, outputTokens: 0, costInr: 0, latencyMs: 0, ok: false, prompt };
+    const errors: string[] = [];
     try {
-      // generateContent keeps nothing on Google's side; the newer Interactions API stores by default.
-      const res = await (this.#c.fetch ?? fetch)(
-        `${this.#c.baseUrl ?? "https://generativelanguage.googleapis.com"}/v1beta/models/${this.#c.model}:generateContent`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": this.#c.apiKey },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM }] },
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseJsonSchema: SCHEMA,
-              maxOutputTokens: 400,
-              thinkingConfig: { thinkingLevel: "minimal" },
-            },
-          }),
-          signal: AbortSignal.timeout(this.#c.timeoutMs ?? 7_000),
-        },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
-      };
-      usage.inputTokens = json.usageMetadata?.promptTokenCount ?? 0;
-      usage.outputTokens = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
-      usage.costInr = ((usage.inputTokens * this.#c.usdPerMInput + usage.outputTokens * this.#c.usdPerMOutput) / 1e6) * this.#c.inrPerUsd;
-      const text = json.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
-      const u = toUnderstanding(JSON.parse(text));
-      usage.ok = true;
-      this.#failures = 0;
-      return { u, usage };
-    } catch (err) {
-      usage.error = err instanceof Error ? (err.message.startsWith("HTTP") ? err.message : err.name) : "error";
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const u = await this.#once(prompt, usage, Math.max(1, Math.min(this.#c.timeoutMs ?? 7_000, deadline - Date.now())));
+          if (errors.length) usage.error = `answered on try ${attempt}, after ${errors.join(", ")}`;
+          usage.ok = true;
+          this.#failures = 0;
+          return { u, usage };
+        } catch (err) {
+          errors.push(err instanceof Error ? (err.message.startsWith("HTTP") ? err.message : err.name) : "error");
+          if (attempt >= 2 || !retryable(errors.at(-1)!) || deadline - Date.now() < 2_500) break;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+      usage.error = errors.join(", then ");
       if (++this.#failures >= 3) {
         this.#openUntil = Date.now() + 60_000;
         this.#failures = 0;
@@ -133,6 +121,38 @@ export class Gemini {
     } finally {
       usage.latencyMs = Date.now() - started;
     }
+  }
+
+  async #once(prompt: string, usage: LlmUsage, timeoutMs: number): Promise<Understanding> {
+    // generateContent keeps nothing on Google's side; the newer Interactions API stores by default.
+    const res = await (this.#c.fetch ?? fetch)(
+      `${this.#c.baseUrl ?? "https://generativelanguage.googleapis.com"}/v1beta/models/${this.#c.model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": this.#c.apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM }] },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseJsonSchema: SCHEMA,
+            maxOutputTokens: 400,
+            thinkingConfig: { thinkingLevel: "minimal" },
+          },
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+    };
+    usage.inputTokens = json.usageMetadata?.promptTokenCount ?? 0;
+    usage.outputTokens = (json.usageMetadata?.candidatesTokenCount ?? 0) + (json.usageMetadata?.thoughtsTokenCount ?? 0);
+    usage.costInr = ((usage.inputTokens * this.#c.usdPerMInput + usage.outputTokens * this.#c.usdPerMOutput) / 1e6) * this.#c.inrPerUsd;
+    const text = json.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
+    return toUnderstanding(JSON.parse(text));
   }
 }
 

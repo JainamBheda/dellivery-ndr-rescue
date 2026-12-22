@@ -240,7 +240,7 @@ function details(c, act) {
       h("li", { class: "tms" }, h("strong", {}, ACTION[w.kind] ?? "Opt out"), ` ${{ succeeded: "done", pending: "waiting for an answer", rejected: `refused (${w.code})`, cancelled: "not sent", failed: "not confirmed" }[w.status] ?? w.status}`,
         h("div", { class: "muted" }, `${w.attempts} ${w.attempts === 1 ? "try" : "tries"}, key ${w.key}…, ${w.actor}`))))) : null,
     c.llm.length ? h("details", {}, h("summary", {}, "What the AI saw"), h("p", { class: "small muted" }, "Exactly what left our server, after masking."),
-      c.llm.map((l) => h("pre", {}, `${l.prompt}\n\n${l.model}, ${l.latency_ms} ms${l.ok ? "" : `, failed: ${l.error}`}`))) : null,
+      c.llm.map((l) => h("pre", {}, `${l.prompt}\n\n${l.model}, ${l.latency_ms} ms${l.ok ? (l.error ? `, ${l.error}` : "") : `, failed: ${l.error}`}`))) : null,
   ].filter(Boolean);
 }
 

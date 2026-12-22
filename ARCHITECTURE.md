@@ -35,13 +35,13 @@ flowchart LR
 ## How one message is handled
 
 1. The message is saved. If this person ever said STOP, nothing else happens.
-2. **Local rules** read it: dates, slots, addresses, pincodes, yes/no, refusal, STOP, in four languages. If they explain every meaningful word, no AI is called.
+2. **Local rules** read it: dates, slots, addresses, pincodes, yes/no, refusal, STOP, in four languages. If they explain every meaningful word, no AI is called. If they find two different days, or a refusal that comes with a delivery time, they act on neither.
 3. Otherwise the text is **masked** and sent to Gemini, which returns labels such as "wants tomorrow evening". It never writes a reply and never sees an address. If text still looks like an address after masking, it is not sent.
 4. **Policy** (plain code) decides the next step: ask, check a pincode, read the details back, write, hand to the desk, or close.
 5. The reply is a **fixed template** in the customer's language. The AI cannot promise a discount because it cannot write to the customer.
 6. Writes go through the **outbox**, and the reply waits until the TMS has answered.
 
-If Gemini is slow, down or not configured, the agent asks the customer to rephrase, and sends the chat to the desk if that does not help.
+Gemini answers "high demand" (503) or hangs in bursts. A failed or slow call (6 seconds) gets one retry on a second model, `gemini-3.1-flash-lite`, within 12 seconds in all; the two rarely fail at the same moment. A 400 or a 429 is not retried. After three failed messages in a row, Gemini is skipped for a minute. Whenever it cannot help, the rules' reading is used, and if that is not enough the agent asks again, then hands the chat to the desk.
 
 ## Never booking twice
 
@@ -77,6 +77,7 @@ The schema is in [src/db.ts](src/db.ts).
 | Choice | Why | What it costs |
 |---|---|---|
 | Rules first, AI second | Cheaper, instant, and no customer data leaves for ordinary messages | More code to maintain. New phrasings depend on the AI until a rule is added |
+| Gemini Flash-Lite with a second model as backup | About ₹0.018 a call, and labelling needs no bigger model | Google overloads often: in testing a quarter to a third of single calls failed, and about 1 in 10 still fail after the retry |
 | Fixed replies instead of AI-written ones | No false promises, in any language | Replies are less varied |
 | Always confirm before writing | A wrong booking costs more than one extra message | One more message per chat |
 | Polling every 2 minutes plus the webhook | The TMS team says the webhook drops events | Uses part of the 30 requests a minute |
@@ -94,6 +95,6 @@ The schema is in [src/db.ts](src/db.ts).
 
 ## Known limits
 
-- The four-language rules were written while reading the 300 sample chats, so the 100% sample score is not a measure of unseen chats.
+- The four-language rules were written while reading the 300 sample chats, so the 100% sample score is not a measure of unseen chats. On 48 chats written later, the first run scored 40 with rules alone and 42 with Gemini (see README).
 - Hindi and Tamil templates have not been reviewed by a native speaker.
 - STOP is matched by phone number, so it covers a person across parcels but not across two phones.

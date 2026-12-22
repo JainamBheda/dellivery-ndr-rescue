@@ -38,6 +38,7 @@ Add `GEMINI_API_KEY` to `.env` to turn on the AI fallback. Without it the agent 
 ```bash
 npm test                # agent, TMS failures, privacy, HTTP and console tests
 npm run eval            # plays the 300 sample chats and checks the TMS after each
+npm run eval -- --unseen --llm   # 48 unseen chats with real Gemini calls (needs GEMINI_API_KEY)
 npm run typecheck
 npm run check:secrets   # scans the full git history
 ```
@@ -74,7 +75,7 @@ curl -X POST $URL/api/eval/conversations/$ID/messages -H 'content-type: applicat
 | M4 | Write-back and a timeline for each shipment | Done |
 | M5 | Console: live list, filters, takeover, metrics | Done |
 | M6 | Masked AI prompts and logs, no money promises, STOP | Done |
-| G1 | Eval on the 300 samples, and cost per rescued shipment | Done on rules only. Not yet run with Gemini |
+| G1 | Eval on the 300 samples and 48 unseen chats, and cost per rescued shipment | Done, with and without Gemini |
 | G2 | Rules per brand: tone, allowed actions, languages | Done |
 | Bonus | Pincode check before an address is saved | Done |
 | Bonus | Replies in Hindi and Tamil script | Done. Not yet reviewed by a native speaker |
@@ -86,13 +87,26 @@ curl -X POST $URL/api/eval/conversations/$ID/messages -H 'content-type: applicat
 
 **This is not accuracy on unseen chats.** The rules were written while reading these samples. The 69 harder chats in `test/conversations.test.ts` were written separately: 65 of the first 68 passed at first, and the 3 failures led to fixes.
 
+### Unseen chats
+
+The rules explain every message in the 300 samples, so those chats never reach Gemini and cannot measure it. [eval/data/unseen_conversations.jsonl](eval/data/unseen_conversations.jsonl) holds 48 new chats, 12 in each language, written after the rules were frozen and committed before their first run.
+
+| | Rules only | Rules + Gemini |
+|---|---|---|
+| First run | 40 of 48, with 5 wrong writes to the TMS | 42 of 48, with 6 wrong writes |
+| After fixing the wrong writes it found | 42 of 48, no wrong write | 47 of 48, no wrong write |
+
+The wrong writes were: a remark like "the flat number got missed" saved as part of the address (3 in each run), a guess between two days in one message (2 with rules only, 1 with Gemini), and Gemini reading an angry message as STOP (2). Those were fixed, along with three ways to say STOP and one word with two meanings found while checking the fixes, and Gemini got its backup model. Words the rules do not know, such as "after lunch", were left alone: that is the job Gemini does. **The second row is no longer unseen**, and it is one run: Gemini's results change with Google's load. In the last run 4 of 41 Gemini calls failed even after a retry, and those chats fell back to the rules.
+
 ### Cost per rescued shipment
 
 The console shows it live. Local rules cost ₹0, and only messages they cannot read go to Gemini, whose cost is recorded per call. The web chat has no message fee. WhatsApp will: set it in `CHANNEL_COST_INR_PER_CHAT` so the number stays honest.
 
+Measured on the unseen chats with Gemini: 41 calls for 48 chats cost ₹0.74, so about **₹0.018 per call and ₹0.032 per rescued shipment** (23 rescued). On the 300 samples the rules answer everything, so the AI cost there is ₹0. Prices are Google's paid tier, checked on 22 Dec 2026: $0.30 in and $2.50 out per million tokens for `gemini-3.5-flash-lite`, $0.25 and $1.50 for `gemini-3.1-flash-lite`, at ₹90 to the dollar. A call that times out is not counted, because Google returns no token count for it, though Google may still bill it.
+
 ## AI usage log
 
-**In the product:** Gemini (`gemini-3.5-flash-lite`) only labels masked messages that the local rules cannot read. It never writes to a customer, sees an address, or decides an action. On Google's free tier, prompts may be used to improve Google products, so use a paid key for real customers.
+**In the product:** Gemini only labels masked messages that the local rules cannot read. It never writes to a customer, sees an address, or decides an action. `gemini-3.5-flash-lite` answers first. If Google is overloaded or slow, one retry goes to `gemini-3.1-flash-lite`, within 12 seconds in all. In tests on 22 Dec 2026, a quarter to a third of single calls failed with "high demand" (503) or a timeout, and the retry on a second model cut that to about 1 in 10. When both fail, the rules answer, and they ask again rather than guess. On Google's free tier, prompts may be used to improve Google products, so use a paid key for real customers.
 
 **While building:** Claude Code (Claude Opus 5.5) wrote most of the code, tests and documents, working from the brief. Mistakes in its work that testing caught:
 
@@ -103,3 +117,8 @@ The console shows it live. Local rules cost ₹0, and only messages they cannot 
 | "How much do I have to pay?" switched the order to online payment | Harder test chats | Questions about the amount are read first |
 | An address in Latin letters switched a Hindi chat to English | Trying it in a browser | An address alone no longer changes the language |
 | A test used a phone number from the client's data | The secrets check | Replaced with invented data |
+| A remark like "the flat number got missed" was saved as part of the address | Unseen eval | Remarks about the address are dropped |
+| "Wapas aa jaunga" (I'll come back) counted as "send it back", and the same in Hindi and Tamil | Unseen eval | These words now need a verb such as "le jao" or "bhej do" |
+| With two days in one message, the rules picked one | Unseen eval | They ask again. A refusal that gives a delivery time is not acted on either |
+| Gemini read angry messages as STOP, so the TMS got an opt-out | Unseen eval, real Gemini calls | The prompt follows the client's rule: anger gets a polite close |
+| "Koi message nahi chahiye" and similar Hindi and Tamil ways to say STOP were caught only by Gemini | Checking the fix above | Added to the local STOP rules, which work without Gemini |

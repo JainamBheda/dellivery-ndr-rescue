@@ -9,6 +9,8 @@
 5. **Say what changes.** The phrase becomes a test. Until it passes, the agent sends that phrase to the desk. If several chats are affected, switch "New slot" off for the brand in Brand rules. That takes effect on the next message.
 6. **Do not** blame the customer for confirming, the AI, or the TMS.
 
+**A real one from testing.** "Abhi main bahar hoon, parso dopahar mein bhej dena" (I'm out now, send it the day after tomorrow, afternoon) was booked for today. The rules saw two days, "abhi" and "parso", and picked one. Gemini reads it correctly when asked directly, but did not settle it on that run. The read-back said today, and the scripted customer said yes. Now, with two days in one message the rules act on neither: Gemini decides, or the agent asks again. A test covers it.
+
 ## Scoping trade-offs
 
 - **Left out: real WhatsApp and voice.** Both need approvals or spending. Neither changes whether the agent gets the outcome right.
@@ -30,3 +32,4 @@ Start with two brands and keep a comparable group on the old phone process. With
 | Chats sent to the desk, and why | Shows what the agent cannot do yet | One reason dominates |
 | Re-attempt success against the comparison group | The real result | From day 4, when the first re-attempts are done |
 | Cost per rescued shipment | Ritu's question | Above ₹10 |
+| Gemini calls that fail after the retry | The rules then understand less | Above 10%: check Google's status, move to a paid key |

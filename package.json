@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "eval": "node --env-file-if-exists=.env eval/run.ts",
+    "check:hooks": "node --env-file-if-exists=.env scripts/hook-check.ts",
     "tms:key": "node scripts/tms-key.ts",
     "check:secrets": "node scripts/check-secrets.ts"
   },

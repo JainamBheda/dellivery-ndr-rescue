@@ -7,7 +7,7 @@ import { addressNeed, decide, newState, report, ACTIONS, type Action, type ChatS
 import { istHour } from "./agent/dates.ts";
 import { Gemini, type LlmUsage } from "./agent/llm.ts";
 import { maskForLlm } from "./agent/mask.ts";
-import { opener, say, when, type Facts } from "./agent/replies.ts";
+import { callOpener, opener, say, when, type Facts } from "./agent/replies.ts";
 import { understandByRules } from "./agent/rules.ts";
 import { LANGS, type Lang } from "./agent/text.ts";
 import type { Understanding } from "./agent/understand.ts";
@@ -32,6 +32,9 @@ const MIN = 60_000;
 /** A saved shipment, i.e. one that would otherwise have gone back to the seller. */
 export const RESCUED = ["reattempt", "address_update", "prepaid"];
 const GIVE_UP_AFTER = 8;
+const RING_MS = 45_000;
+/** Marks a message as spoken when a call is on. $1 is the conversation. */
+const VIA = "(select case when call_status='active' then 'voice' end from conversations where id=$1)";
 
 /** Runs jobs for the same key one after another; different keys run side by side. */
 class KeyedLock {
@@ -309,8 +312,10 @@ export class Rescue {
       const { c, shipment } = await this.load(id);
       const now = this.#now();
       await this.db.tx(async (q) => {
-        await q.query("insert into messages (conversation_id, role, body) values ($1,'customer',$2)", [id, text]);
-        await q.query("update conversations set last_customer_at=$2, last_message_at=$2, reminder_at=null, handoff_at=null where id=$1", [id, now]);
+        await q.query(`insert into messages (conversation_id, role, body, via) values ($1,'customer',$2,${VIA})`, [id, text]);
+        // Typing a reply answers the question, so a call that is still ringing stops.
+        await q.query(`update conversations set last_customer_at=$2, last_message_at=$2, reminder_at=null, handoff_at=null,
+          call_status=case when call_status='ringing' then 'ended' else call_status end where id=$1`, [id, now]);
         if (!c.last_customer_at) await this.event(q, shipment.id, id, "customer", "replied", "First reply");
       });
       this.#changed(id);
@@ -352,7 +357,7 @@ export class Rescue {
       await q.query("insert into opt_outs (account_id, person_hash, awb) values ($1,$2,$3) on conflict do nothing", [...person, shipment.awb]);
       await q.query("update shipments set opted_out=true where account_id=$1 and person_hash=$2", person);
       const rows = await q.query(
-        `update conversations set phase='opted_out', state=jsonb_set(state, '{phase}', '"opted_out"'), reminder_at=null, handoff_at=null, desk_reason=null, desk_since=null
+        `update conversations set phase='opted_out', state=jsonb_set(state, '{phase}', '"opted_out"'), reminder_at=null, handoff_at=null, desk_reason=null, desk_since=null, call_status=case when call_status in ('ringing','active') then 'ended' else call_status end
          where id <> $3 and phase <> 'opted_out' and shipment_id in (select id from shipments where account_id=$1 and person_hash=$2) returning id, shipment_id`,
         [...person, id],
       );
@@ -528,7 +533,7 @@ export class Rescue {
     const now = this.#now();
     const waiting = (s.phase === "open" || s.phase === "confirming") && replies.length > 0;
     await this.db.tx(async (q) => {
-      for (const body of replies) await q.query("insert into messages (conversation_id, role, body) values ($1,'agent',$2)", [id, body]);
+      for (const body of replies) await q.query(`insert into messages (conversation_id, role, body, via) values ($1,'agent',$2,${VIA})`, [id, body]);
       const c = (await q.query("select reminded_at, outcome, controller from conversations where id=$1", [id]))[0]!;
       // One reminder per chat, ever. After that, silence goes to the desk.
       const remindAt = waiting && !c.reminded_at && c.controller === "agent" ? new Date(now.getTime() + this.config.reminderMinutes * MIN) : null;
@@ -592,10 +597,80 @@ export class Rescue {
   }
 
   async #noReply(id: string): Promise<void> {
-    const { c } = await this.load(id);
-    if (!c.handoff_at || new Date(c.handoff_at) > this.#now()) return;
-    await this.db.query("update conversations set handoff_at=null, outcome=coalesce(outcome,'no_reply') where id=$1", [id]);
-    await this.#toDesk(id, "No reply after one reminder");
+    const { c, shipment } = await this.load(id);
+    const now = this.#now();
+    if (!c.handoff_at || new Date(c.handoff_at) > now) return;
+    const h = istHour(now);
+    const [from, to] = this.config.contactHours;
+    if (this.config.voiceCalls && !c.called_at && !shipment.opted_out && h >= from && h < to) return this.#ring(id, shipment);
+    const missed = c.call_status === "ringing";
+    await this.#giveUp(id, missed ? "missed" : c.call_status === "active" ? "ended" : c.call_status,
+      missed ? "No reply after one reminder and one voice call" : c.call_answered_at ? "Answered the voice call but did not finish" : "No reply after one reminder");
+    if (missed) await this.event(this.db, shipment.id, id, "customer", "call_missed", "Nobody answered");
+  }
+
+  async #giveUp(id: string, callStatus: string | null, reason: string): Promise<void> {
+    await this.db.query("update conversations set handoff_at=null, reminder_at=null, call_status=$2, outcome=coalesce(outcome,'no_reply') where id=$1", [id, callStatus]);
+    await this.#toDesk(id, reason);
+  }
+
+  // --- voice call ---------------------------------------------------------------------
+
+  /** Rings the customer's chat page. Only ever once per chat, unless a tester asks for it. */
+  async #ring(id: string, shipment: Row): Promise<void> {
+    const until = new Date(this.#now().getTime() + RING_MS);
+    await this.db.query("update conversations set call_status='ringing', called_at=$2, reminder_at=null, handoff_at=$3 where id=$1", [id, this.#now(), until]);
+    await this.event(this.db, shipment.id, id, "agent", "call_placed", "The only voice call");
+    this.#dueAt(until.getTime());
+    this.#changed(id);
+  }
+
+  /** Testers can skip the two hours of silence that normally come before a call. */
+  async demoCall(id: string): Promise<void> {
+    await this.#lock.run(id, async () => {
+      const { c, shipment } = await this.load(id);
+      if (c.source !== "simulator") throw new NotFound("No such conversation");
+      if (!callable(c, shipment) || c.call_status === "ringing" || c.call_status === "active") throw new BadRequest("This chat cannot be called right now");
+      await this.#ring(id, shipment);
+    });
+  }
+
+  async answerCall(id: string): Promise<void> {
+    await this.#lock.run(id, async () => {
+      const { c, shipment } = await this.load(id);
+      // A missed call can still be picked up later: that is the customer calling back.
+      if (!callable(c, shipment) || !["ringing", "missed"].includes(c.call_status)) throw new BadRequest("This call has ended");
+      const lang = c.lang as Lang;
+      const env = this.#env(shipment, await this.brand(shipment.brand), (await this.tms(shipment.account_id)).client);
+      const reminder = say("reminder", lang, { brand: env.facts.brand, item: env.facts.item });
+      const last = c.last_customer_at
+        ? (await this.db.query("select body from messages where conversation_id=$1 and role='agent' and body <> $2 order by id desc limit 1", [id, reminder]))[0]?.body ?? null
+        : null;
+      const now = this.#now();
+      const handoff = new Date(now.getTime() + this.config.handoffMinutes * MIN);
+      await this.db.tx(async (q) => {
+        await q.query("update conversations set call_status='active', call_answered_at=$2, last_message_at=$2, handoff_at=$3 where id=$1", [id, now, handoff]);
+        await q.query("insert into messages (conversation_id, role, body, via) values ($1,'agent',$2,'voice')", [id, callOpener(env.facts, lang, env.need, last)]);
+        await this.event(q, shipment.id, id, "customer", "call_answered");
+      });
+      this.#dueAt(handoff.getTime());
+    });
+    this.#changed(id);
+  }
+
+  /** Declining goes to the desk like a missed call. Hanging up keeps the chat open. */
+  async endCall(id: string): Promise<void> {
+    await this.#lock.run(id, async () => {
+      const { c, shipment } = await this.load(id);
+      if (c.call_status === "ringing") {
+        await this.event(this.db, shipment.id, id, "customer", "call_declined");
+        await this.#giveUp(id, "declined", "Declined the voice call");
+      } else if (c.call_status === "active") {
+        await this.db.query("update conversations set call_status='ended' where id=$1", [id]);
+        await this.event(this.db, shipment.id, id, "customer", "call_ended");
+      }
+    });
+    this.#changed(id);
   }
 
   // --- the desk -----------------------------------------------------------------------
@@ -603,7 +678,7 @@ export class Rescue {
   async takeOver(id: string, who: string): Promise<void> {
     await this.#lock.run(id, async () => {
       const { shipment } = await this.load(id);
-      await this.db.query("update conversations set controller='human', assigned_to=$2, reminder_at=null, handoff_at=null where id=$1", [id, who]);
+      await this.db.query("update conversations set controller='human', assigned_to=$2, reminder_at=null, handoff_at=null, call_status=case when call_status in ('ringing','active') then 'ended' else call_status end where id=$1", [id, who]);
       await this.event(this.db, shipment.id, id, who, "human_took_over");
     });
     this.#changed(id);
@@ -694,3 +769,6 @@ export class Rescue {
     this.#nextDue = 0;
   }
 }
+
+const callable = (c: Row, shipment: Row): boolean =>
+  !shipment.opted_out && c.controller === "agent" && (c.phase === "open" || c.phase === "confirming");

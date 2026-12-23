@@ -45,4 +45,4 @@ export const PAYMENT = { COD: "Cash on delivery", PREPAID_PENDING: "Online, paym
 
 export const bubble = (m, mineRole) => h("div", { class: `bubble ${m.role === mineRole || (mineRole === "desk" && m.role !== "customer") ? "right" : ""} ${m.role === "human" ? "human" : ""}` },
   m.role === "human" ? h("span", { class: "who" }, m.author ? `${m.author}, support` : "Support") : null,
-  m.body, h("span", { class: "meta" }, clock(m.at ?? m.created_at)));
+  m.body, h("span", { class: "meta" }, m.voice ? "On the call, " : "", clock(m.at ?? m.created_at)));

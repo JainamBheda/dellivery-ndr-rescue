@@ -1,3 +1,4 @@
+import { createCall } from "/call.js";
 import { api, bubble, day, h, PAYMENT, TMS_STATUS } from "/common.js";
 
 const id = location.pathname.split("/").pop();
@@ -5,6 +6,7 @@ const $ = (x) => document.getElementById(x);
 const box = $("bubbles");
 const input = $("text");
 let busy = false;
+const call = createCall({ id, mount: document.querySelector(".wa"), onUpdate: (chat, err) => (chat ? render(chat) : fail(err.message)) });
 
 const QUICK = {
   en: { yes: ["Yes", "No"], slots: ["Tomorrow morning", "Tomorrow evening"], pay: "Pay online", no: "I don't want it" },
@@ -20,6 +22,12 @@ function render(chat) {
   $("subtitle").textContent = chat.controller === "human" ? "You are chatting with our support team" : "Automated assistant";
   box.replaceChildren(...chat.messages.map((m) => bubble(m, "customer")));
   box.scrollTop = box.scrollHeight;
+
+  const reachable = ["open", "confirming"].includes(chat.phase) && chat.controller !== "human";
+  $("missed").hidden = !(chat.call === "missed" && reachable);
+  $("ring-card").hidden = !reachable || ["ringing", "active"].includes(chat.call);
+  $("ring-small").hidden = !chat.tms || $("ring-card").hidden;
+  call.sync(chat);
 
   const q = QUICK[chat.lang] ?? QUICK.en;
   const options = chat.controller === "human" || !["open", "confirming"].includes(chat.phase) ? []
@@ -64,7 +72,7 @@ async function send(raw) {
     input.value = text;
   } finally {
     busy = false;
-    input.focus();
+    if (!call.active) input.focus();
   }
 }
 
@@ -73,8 +81,20 @@ $("composer").addEventListener("submit", (e) => {
   send(input.value);
 });
 
+$("callback").addEventListener("click", () => call.callBack());
+for (const button of [$("ring"), $("ring-small")]) button.addEventListener("click", async () => {
+  $("ring-error").hidden = true;
+  try {
+    render(await api(`/api/chat/${id}/call`, { method: "POST", body: { action: "demo" } }));
+  } catch (err) {
+    if (button.id === "ring-small") return fail(err.message);
+    $("ring-error").textContent = err.message;
+    $("ring-error").hidden = false;
+  }
+});
+
 async function refresh() {
-  if (busy) return;
+  if (busy || call.active) return;
   try {
     render(await api(`/api/chat/${id}`));
   } catch (err) {

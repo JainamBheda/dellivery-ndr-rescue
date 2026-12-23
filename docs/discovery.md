@@ -42,11 +42,11 @@ About 18% of cash-on-delivery shipments fail on the first attempt. The courier m
 
 ## Scope
 
-**In:** reading NDRs; chat for all five reasons in English, Hinglish, Hindi and Tamil; new slot, corrected address with pincode check, switch to online payment, confirmed return; one reminder, then the desk; console with takeover, timeline and metrics; rules per brand.
+**In:** reading NDRs; chat for all five reasons in English, Hinglish, Hindi and Tamil; new slot, corrected address with pincode check, switch to online payment, confirmed return; one reminder, one voice call, then the desk; console with takeover, timeline and metrics; rules per brand.
 
 **Out, and why:**
 - **Real WhatsApp:** needs a verified business account and approved templates. The web chat runs the same agent, so only the channel changes.
-- **Voice calls:** first measure how many customers ignore chat.
+- **Calls over the phone network:** they need a telephony provider and a registered number. The pilot has one voice call in the browser for customers who ignore the reminder.
 - **Changing a booked slot automatically:** the TMS books a second visit instead of replacing the first, so a change goes to the desk.
 - **Discounts, refunds, free delivery:** forbidden by the brief.
 

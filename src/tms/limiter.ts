@@ -2,10 +2,12 @@ export type Priority = "interactive" | "background";
 
 /**
  * Sliding-window limiter for one TMS key. Background polling may only use part of the
- * window, so a customer waiting for a confirmation is never queued behind a sync.
+ * window, and a smaller part while customers are chatting, so the first full sync after a
+ * restart (about 40 pages) does not leave them waiting.
  */
 export class RateLimiter {
   #stamps: number[] = [];
+  #lastInteractive = -Infinity;
   #blockedUntil = 0;
   readonly #limits: Record<Priority, number>;
   readonly #windowMs: number;
@@ -34,7 +36,9 @@ export class RateLimiter {
     for (;;) {
       const now = this.#now();
       this.#stamps = this.#stamps.filter((t) => now - t < this.#windowMs);
-      const limit = this.#limits[priority];
+      if (priority === "interactive") this.#lastInteractive = now;
+      const busy = priority === "background" && now - this.#lastInteractive < this.#windowMs;
+      const limit = busy ? Math.max(1, Math.floor(this.#limits.background / 3)) : this.#limits[priority];
       const oldest = this.#stamps[this.#stamps.length - limit];
       const wait = Math.max(
         this.#blockedUntil - now,

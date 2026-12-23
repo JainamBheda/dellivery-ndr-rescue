@@ -42,12 +42,15 @@ export interface Config {
   contactHours: [number, number];
   reminderMinutes: number;
   handoffMinutes: number;
+  /** One web voice call when the reminder gets no answer, before the desk gets the chat. */
+  voiceCalls: boolean;
+  voiceCostInr: number;
   pollSeconds: number;
   keepAwake: boolean;
 }
 
 /** Published in the README on purpose: these only open a console over sandbox data. */
-const DEMO_USERS: OpsUser[] = [
+export const DEMO_USERS: OpsUser[] = [
   { email: "lead@dellivery.test", password: "rescue-lead", name: "Demo Lead", role: "lead" },
   { email: "desk@dellivery.test", password: "rescue-desk", name: "Demo Desk", role: "desk" },
 ];
@@ -102,6 +105,8 @@ export function loadConfig(): Config {
     contactHours: [hours[0] ?? 8, hours[1] ?? 21],
     reminderMinutes: num("REMINDER_AFTER_MINUTES", 60),
     handoffMinutes: num("HANDOFF_AFTER_MINUTES", 60),
+    voiceCalls: flag("VOICE_CALLS", true),
+    voiceCostInr: num("VOICE_COST_INR_PER_CALL", 0),
     pollSeconds: num("POLL_SECONDS", 120),
     keepAwake: flag("KEEP_AWAKE"),
   };

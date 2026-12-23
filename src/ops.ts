@@ -60,7 +60,7 @@ export async function listConversations(db: Db, f: Filters): Promise<{ rows: Row
 
 export async function conversationDetail(db: Db, c: Row, s: Row): Promise<Row> {
   const [messages, events, writes, llm] = await Promise.all([
-    db.query("select id, role, author, body, created_at from messages where conversation_id=$1 order by id", [c.id]),
+    db.query("select id, role, author, body, via = 'voice' as voice, created_at from messages where conversation_id=$1 order by id", [c.id]),
     db.query("select at, actor, type, detail, conversation_id = $2 as here from events where shipment_id=$1 order by at, id", [s.id, c.id]),
     db.query("select kind, payload, status, attempts, code, actor, seq, left(idempotency_key, 14) as key, created_at, done_at from writebacks where shipment_id=$1 order by id", [s.id]),
     db.query("select at, model, cost_inr::float8 as cost, latency_ms, ok, error, prompt from llm_calls where conversation_id=$1 order by id", [c.id]),
@@ -69,13 +69,13 @@ export async function conversationDetail(db: Db, c: Row, s: Row): Promise<Row> {
   return {
     id: c.id, source: c.source, phase: c.phase, lang: c.lang, controller: c.controller, assigned_to: c.assigned_to,
     desk_reason: c.desk_reason, outcome: c.outcome, contacted_at: c.contacted_at, resolved_at: c.resolved_at,
-    reminder_at: c.reminder_at, reminded_at: c.reminded_at, llm_cost_inr: Number(c.llm_cost_inr), draft: c.state.draft, done: c.state.done,
+    call: c.call_status, reminder_at: c.reminder_at, reminded_at: c.reminded_at, llm_cost_inr: Number(c.llm_cost_inr), draft: c.state.draft, done: c.state.done,
     shipment: { ...shipment, cod_amount: Number(s.cod_amount), phone: maskPhone(phone) },
     messages, events, writes, llm,
   };
 }
 
-export async function metrics(db: Db, channelCostInr: number, source?: string): Promise<Row> {
+export async function metrics(db: Db, price: { channelCostInr: number; voiceCostInr: number }, source?: string): Promise<Row> {
   const p = [sources(source), RESCUED];
   // One row per failed delivery, so a second chat neither inflates the numbers nor hides a rescue.
   const latest = `with latest as (
@@ -88,6 +88,8 @@ export async function metrics(db: Db, channelCostInr: number, source?: string): 
          count(*) filter (where resolved_at is not null)::int as resolved,
          count(*) filter (where outcome = any($2))::int as rescued,
          count(*) filter (where outcome = 'rto')::int as returned,
+         count(called_at)::int as called, count(call_answered_at)::int as call_answered,
+         count(*) filter (where call_answered_at is not null and outcome = any($2))::int as call_rescued,
          count(*) filter (where outcome = 'opt_out')::int as opted_out,
          count(*) filter (where desk_reason is not null or controller='human')::int as with_desk,
          count(*) filter (where contacted_at - attempted_at <= interval '30 minutes')::int as within_30,
@@ -102,7 +104,7 @@ export async function metrics(db: Db, channelCostInr: number, source?: string): 
        from writebacks w join conversations c on c.id=w.conversation_id where c.source = any($1)`, [p[0]]),
   ]);
   const h = head[0]!;
-  const cost = h.llm_inr + h.contacted * channelCostInr;
+  const cost = h.llm_inr + h.contacted * price.channelCostInr + h.called * price.voiceCostInr;
   return { ...h, cost_inr: cost, cost_per_rescue: h.rescued ? cost / h.rescued : null, by_reason: byReason, by_lang: byLang, by_outcome: byOutcome, writes: writes[0] };
 }
 

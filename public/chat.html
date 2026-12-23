@@ -13,10 +13,15 @@
       <header>
         <div class="avatar" id="avatar" aria-hidden="true"></div>
         <div>
-          <h2 id="title">Your delivery</h2>
+          <h1 id="title">Your delivery</h1>
           <p class="small" id="subtitle"></p>
         </div>
+        <button type="button" class="ring-small" id="ring-small" hidden>Test a voice call</button>
       </header>
+      <div class="banner" id="missed" hidden>
+        <span>You missed our voice call.</span>
+        <button type="button" id="callback">Call back</button>
+      </div>
       <div class="bubbles" id="bubbles" role="log" aria-live="polite" aria-label="Messages"></div>
       <div class="quick" id="quick"></div>
       <form class="composer" id="composer">
@@ -27,6 +32,12 @@
     <aside class="side" id="side" hidden>
       <h2>What the TMS shows now</h2>
       <dl class="facts" id="facts"></dl>
+      <div class="side-card" id="ring-card">
+        <h3>What if nobody replies?</h3>
+        <p class="small muted">After one unanswered reminder, the agent calls once by voice. Skip the wait and make it ring now.</p>
+        <button type="button" id="ring">Ring this customer</button>
+        <p class="small error" id="ring-error" role="alert" hidden></p>
+      </div>
       <p class="muted small">This panel is for testers. A real customer only sees the chat.</p>
       <p class="small"><a href="/">Start another chat</a><br><a href="/ops">Open the ops console</a></p>
     </aside>

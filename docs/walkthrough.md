@@ -13,10 +13,11 @@
 
 ## Scoping trade-offs
 
-- **Left out: real WhatsApp and voice.** Both need approvals or spending. Neither changes whether the agent gets the outcome right.
+- **Left out: real WhatsApp and phone calls.** Both need approvals or spending. The voice call runs in the browser, so the flow can be judged before paying for a phone line.
+- **One call, after one reminder.** Ritu said "we don't spam", so the call is a single step before the desk and can be switched off with `VOICE_CALLS=false`.
 - **Chose accuracy over charm.** Fixed replies and a confirmation step make chats slightly longer, but a wrong booking earns a courier penalty.
 - **Sent hard cases to people.** Changed bookings, complaints, and customers we cannot understand go to the desk with the reason written on the chat.
-- **What I would add next:** the delivery-result feed, WhatsApp, then a voice call for people who ignore both chat messages.
+- **What I would add next:** the delivery-result feed, WhatsApp, then a phone line for the voice call.
 
 ## Week 1 of a real rollout
 

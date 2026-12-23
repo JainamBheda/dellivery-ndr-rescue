@@ -33,7 +33,8 @@ async function setup(o: { phone?: Partial<PhoneConfig> | null; status?: number; 
     for (let i = 0; i < 2; i++) { w.clock.at += HOUR; await w.service.tick(); }
     return { id, awb: ndr.awb, step: `/api/phone/${id}/step`, status: `/api/phone/${id}/status`, row: async () => (await w.service.load(id)).c };
   };
-  const dialled = () => sent.filter((x) => x.url.includes("api.twilio.com"));
+  /** Calls for one chat. Test files can share a database, so other chats may fall due too. */
+  const dialled = (id: string) => sent.filter((x) => x.url.includes("api.twilio.com") && decodeURIComponent(String(x.init.body)).includes(id));
   return { w, app, hook, next, silent, sent, dialled };
 }
 
@@ -41,8 +42,8 @@ for (const lang of ["en", "hinglish", "hi", "ta"]) {
   test(`a phone call books a visit with the keypad alone: ${lang}`, async () => {
     const s = await setup();
     const c = await s.silent({}, lang);
-    assert.equal(s.dialled().length, 1);
-    assert.equal(new URLSearchParams(String(s.dialled()[0]!.init.body)).get("To"), "+919100000777");
+    assert.equal(s.dialled(c.id).length, 1);
+    assert.equal(new URLSearchParams(String(s.dialled(c.id)[0]!.init.body)).get("To"), "+919100000777");
     let xml = (await s.hook(c.step)).body;
     assert.match(xml, /Nandini/);
     assert.equal((await c.row()).call_status, "ringing", "a voicemail box presses nothing");
@@ -118,7 +119,7 @@ test("nobody pressing a key is a missed call: the desk gets it and there is no s
   assert.equal(row.call_status, "missed");
   assert.match(row.desk_reason, /phone call/);
   for (let i = 0; i < 4; i++) { s.w.clock.at += HOUR; await s.w.service.tick(); }
-  assert.equal(s.dialled().length, 1);
+  assert.equal(s.dialled(c.id).length, 1);
   await s.app.close();
 });
 
@@ -138,7 +139,7 @@ test("numbers that are not listed are never dialled; the chat page rings instead
     const s = await setup(o);
     const c = await s.silent();
     const row = await c.row();
-    assert.equal(s.dialled().length, "status" in o ? 1 : 0);
+    assert.equal(s.dialled(c.id).length, "status" in o ? 1 : 0);
     assert.deepEqual([row.call_status, row.call_via], ["ringing", null]);
     await s.app.close();
   }
@@ -156,7 +157,7 @@ test("if the provider's answer is lost, the phone may be ringing, so nothing els
   await s.w.service.tick();
   const row = await c.row();
   assert.deepEqual([row.call_status, row.call_via], ["missed", null]);
-  assert.equal(s.dialled().length, 1);
+  assert.equal(s.dialled(c.id).length, 1);
   await s.app.close();
 });
 
@@ -165,17 +166,17 @@ test("test-hook chats never dial, demo chats dial only the tester's number, and 
   const chat = await s.w.open();
   for (let i = 0; i < 2; i++) { s.w.clock.at += HOUR; await s.w.service.tick(); }
   assert.equal((await s.w.service.load(chat.id)).c.call_status, "ringing");
-  assert.equal(s.dialled().length, 0);
+  assert.equal(s.dialled(chat.id).length, 0);
   const demo = await s.w.service.startForAwb(s.w.account, s.w.tms.add().awb, "simulator");
   await s.w.service.demoCall(demo.id);
-  assert.equal(new URLSearchParams(String(s.dialled()[0]!.init.body)).get("To"), "+919100000001");
+  assert.equal(new URLSearchParams(String(s.dialled(demo.id)[0]!.init.body)).get("To"), "+919100000001");
   assert.equal((await s.app.inject(`/api/chat/${demo.id}`)).json().call, "phone");
   await s.app.close();
 
   const night = await setup({ phone: { testNumber: "+919100000001" }, at: TUESDAY + 13 * HOUR });
   const late = await night.w.service.startForAwb(night.w.account, night.w.tms.add().awb, "simulator");
   await night.w.service.demoCall(late.id);
-  assert.equal(night.dialled().length, 0);
+  assert.equal(night.dialled(late.id).length, 0);
   await night.app.close();
 });
 
@@ -190,8 +191,9 @@ test("a closed chat page rings through an empty, signed push", async () => {
   }
   assert.equal((await save(endpoint)).statusCode, 200);
   await s.w.service.demoCall(demo.id);
-  assert.equal(s.sent.length, 1);
-  const { url, init } = s.sent[0]!;
+  const pushes = s.sent.filter((x) => x.url === endpoint);
+  assert.equal(pushes.length, 1);
+  const { url, init } = pushes[0]!;
   assert.equal(url, endpoint);
   assert.equal(init.body, undefined);
   const { key } = (await s.app.inject("/api/push-key")).json();

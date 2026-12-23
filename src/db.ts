@@ -70,6 +70,10 @@ create table if not exists conversations (
 alter table conversations add column if not exists call_status text;
 alter table conversations add column if not exists called_at timestamptz;
 alter table conversations add column if not exists call_answered_at timestamptz;
+-- 'phone' while a real phone call is on; otherwise the call rings in the browser.
+alter table conversations add column if not exists call_via text;
+-- Where to ring a browser whose chat page is closed.
+alter table conversations add column if not exists push_endpoint text;
 create index if not exists conversations_shipment on conversations (shipment_id, created_at desc);
 create index if not exists conversations_recent on conversations (last_message_at desc);
 create index if not exists conversations_due on conversations (least(reminder_at, handoff_at));

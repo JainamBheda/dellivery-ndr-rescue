@@ -106,7 +106,7 @@ test("only demo chats can be made to ring from the page, and an address is never
   assert.equal((await call(demo.id, "demo")).json().call, "ringing");
   const on = (await call(demo.id, "answer")).json();
   assert.equal(on.call, "active");
-  assert.equal(on.typeOnly, true);
+  assert.equal(on.addressOpen, true);
   assert.equal((await call(demo.id, "end")).json().call, "ended");
   assert.equal((await call(demo.id, "nonsense")).statusCode, 400);
   await app.close();

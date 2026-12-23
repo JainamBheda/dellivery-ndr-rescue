@@ -4,10 +4,10 @@ import type { Config } from "./config.ts";
 import { Secrets, sha256 } from "./crypto.ts";
 import type { Db, Queryable, Row } from "./db.ts";
 import { addressNeed, decide, newState, report, ACTIONS, type Action, type ChatState, type Decision, type Env, type WriteIntent, type WriteResult } from "./agent/policy.ts";
-import { istHour } from "./agent/dates.ts";
+import { istHour, openDays } from "./agent/dates.ts";
 import { Gemini, type LlmUsage } from "./agent/llm.ts";
 import { maskForLlm } from "./agent/mask.ts";
-import { callOpener, opener, say, when, type Facts } from "./agent/replies.ts";
+import { callOpener, hello, opener, say, when, type Facts } from "./agent/replies.ts";
 import { understandByRules } from "./agent/rules.ts";
 import { LANGS, type Lang } from "./agent/text.ts";
 import type { Understanding } from "./agent/understand.ts";
@@ -16,6 +16,10 @@ import { enqueue, send } from "./outbox.ts";
 import { TmsClient, TmsUnavailable } from "./tms/client.ts";
 import { RateLimiter } from "./tms/limiter.ts";
 import type { NdrEvent, ReasonCode, ShipmentState, Slot } from "./tms/types.ts";
+import { KeyedLock } from "./lock.ts";
+import { introLines, keys, Phone, withoutAddress, wrongKey, type Key } from "./phone.ts";
+import { Push } from "./push.ts";
+import { speech } from "./voice.ts";
 
 export type Source = "live" | "eval" | "simulator";
 export interface BrandConfig {
@@ -33,23 +37,14 @@ const MIN = 60_000;
 export const RESCUED = ["reattempt", "address_update", "prepaid"];
 const GIVE_UP_AFTER = 8;
 const RING_MS = 45_000;
+/** The phone provider reports the end of a call. This only covers a lost report. */
+const PHONE_MS = 5 * 60_000;
 /** Marks a message as spoken when a call is on. $1 is the conversation. */
 const VIA = "(select case when call_status='active' then 'voice' end from conversations where id=$1)";
 
-/** Runs jobs for the same key one after another; different keys run side by side. */
-class KeyedLock {
-  readonly #tails = new Map<string, Promise<unknown>>();
-  run<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const next = (this.#tails.get(key) ?? Promise.resolve()).then(fn, fn);
-    const tail = next.catch(() => {}).finally(() => {
-      if (this.#tails.get(key) === tail) this.#tails.delete(key);
-    });
-    this.#tails.set(key, tail);
-    return next;
-  }
-}
-
 export interface ServiceDeps {
+  /** Stands in for the phone provider and the push services in tests. */
+  fetch?: typeof fetch;
   db: Db;
   config: Config;
   now?: () => Date;
@@ -67,6 +62,8 @@ export class Rescue {
   readonly #tmsFor: (apiKey: string) => TmsClient;
   readonly #clients = new Map<number, { client: TmsClient; fingerprint: string }>();
   readonly #lock = new KeyedLock();
+  readonly phone: Phone | null;
+  readonly push: Push;
   readonly #retries = new Map<string, NodeJS.Timeout>();
   #brands: Map<string, BrandConfig> | null = null;
   #liveAccount: number | null = null;
@@ -85,6 +82,9 @@ export class Rescue {
       baseUrl: d.config.tmsBaseUrl, apiKey, limiter: new RateLimiter(d.config.tmsPerMinute),
     }));
     this.bus.setMaxListeners(200);
+    // Without a public address the provider could not reach us to ask what to say.
+    this.phone = d.config.phone && d.config.publicUrl ? new Phone(d.config.phone, d.fetch) : null;
+    this.push = new Push(this.secrets.hmac("push", "vapid"), d.config.publicUrl ?? "mailto:ops@dellivery.test", d.fetch);
   }
 
   stop(): void {
@@ -602,7 +602,7 @@ export class Rescue {
     if (!c.handoff_at || new Date(c.handoff_at) > now) return;
     const h = istHour(now);
     const [from, to] = this.config.contactHours;
-    if (this.config.voiceCalls && !c.called_at && !shipment.opted_out && h >= from && h < to) return this.#ring(id, shipment);
+    if (this.config.voiceCalls && !c.called_at && !shipment.opted_out && h >= from && h < to) return this.#ring(id, c, shipment);
     const missed = c.call_status === "ringing";
     await this.#giveUp(id, missed ? "missed" : c.call_status === "active" ? "ended" : c.call_status,
       missed ? "No reply after one reminder and one voice call" : c.call_answered_at ? "Answered the voice call but did not finish" : "No reply after one reminder");
@@ -610,19 +610,107 @@ export class Rescue {
   }
 
   async #giveUp(id: string, callStatus: string | null, reason: string): Promise<void> {
-    await this.db.query("update conversations set handoff_at=null, reminder_at=null, call_status=$2, outcome=coalesce(outcome,'no_reply') where id=$1", [id, callStatus]);
+    await this.db.query("update conversations set handoff_at=null, reminder_at=null, call_status=$2, call_via=null, outcome=coalesce(outcome,'no_reply') where id=$1", [id, callStatus]);
     await this.#toDesk(id, reason);
   }
 
   // --- voice call ---------------------------------------------------------------------
 
-  /** Rings the customer's chat page. Only ever once per chat, unless a tester asks for it. */
-  async #ring(id: string, shipment: Row): Promise<void> {
-    const until = new Date(this.#now().getTime() + RING_MS);
-    await this.db.query("update conversations set call_status='ringing', called_at=$2, reminder_at=null, handoff_at=$3 where id=$1", [id, this.#now(), until]);
-    await this.event(this.db, shipment.id, id, "agent", "call_placed", "The only voice call");
+  /** Rings the customer's phone if that is set up, otherwise their chat page. Only ever once per chat, unless a tester asks for it. */
+  async #ring(id: string, c: Row, shipment: Row): Promise<void> {
+    const to = await this.#phoneNumber(c, shipment);
+    const until = new Date(this.#now().getTime() + (to ? PHONE_MS : RING_MS));
+    // Saved before dialling, so a crash can never lead to a second call.
+    await this.db.query("update conversations set call_status='ringing', call_via=$4, called_at=$2, reminder_at=null, handoff_at=$3 where id=$1", [id, this.#now(), until, to && "phone"]);
+    await this.event(this.db, shipment.id, id, "agent", to ? "phone_dialled" : "call_placed", "The only voice call");
     this.#dueAt(until.getTime());
+    if (to && (await this.phone!.dial(to, this.phoneUrl(id))) === "refused") {
+      const web = new Date(this.#now().getTime() + RING_MS);
+      await this.db.query("update conversations set call_via=null, handoff_at=$2 where id=$1", [id, web]);
+      await this.event(this.db, shipment.id, id, "agent", "phone_failed", "The phone company refused the call, so the chat page rings instead");
+      this.#dueAt(web.getTime());
+    } else if (to) return this.#changed(id);
     this.#changed(id);
+    if (c.push_endpoint) {
+      void this.push.ring(c.push_endpoint, RING_MS / 1000)
+        .then((alive) => alive ? null : this.db.query("update conversations set push_endpoint=null where id=$1", [id]))
+        .catch((err) => log.warn("push not recorded", { err }));
+    }
+  }
+
+  phoneUrl(id: string): string {
+    return `${this.config.publicUrl}/api/phone/${id}`;
+  }
+
+  async #phoneNumber(c: Row, shipment: Row): Promise<string | null> {
+    // Chats started by the test hooks never dial: the number in them belongs to somebody else's test data.
+    const h = istHour(this.#now());
+    if (!this.phone || c.source === "eval" || h < this.config.contactHours[0] || h >= this.config.contactHours[1]) return null;
+    const to = this.phone.allowed((c.source === "simulator" ? this.phone.config.testNumber : shipment.phone) ?? "");
+    if (!to) return null;
+    const used = (await this.db.query("select count(*)::int as n from events where type='phone_dialled' and at > now() - interval '24 hours'"))[0]!.n;
+    return used < this.phone.config.dailyMax ? to : null;
+  }
+
+  /**
+   * One step of a phone call: what to say, and what each key does next. The call only counts as answered
+   * once a key is pressed, so a voicemail box is a missed call. `seen` is the last message the caller heard
+   * a menu for; a repeated request with an old one only reads the current menu again.
+   */
+  async phoneStep(id: string, digit: string | null, seen: number): Promise<{ lang: Lang; words: string[]; menu: Key[]; seen: number }> {
+    let words: string[] = [];
+    const now = this.#now();
+    const read = async () => {
+      const { c, shipment } = await this.load(id);
+      const { facts } = this.#env(shipment, await this.brand(shipment.brand), (await this.tms(shipment.account_id)).client);
+      const last = Number((await this.db.query("select max(id) as id from messages where conversation_id=$1", [id]))[0]?.id ?? 0);
+      const live = c.call_via === "phone" && ["ringing", "active"].includes(c.call_status) && callable(c, shipment);
+      return { c, shipment, facts, last, state: c.state as ChatState, menu: live ? keys(c.state as ChatState, facts, openDays(now), now) : [] };
+    };
+    let v = await read();
+    if (v.menu.length && !digit) words = introLines(hello(v.state.lang, v.facts.firstName), v.facts, v.state);
+    else if (v.menu.length && seen === v.last) {
+      const key = v.menu.find((k) => k.digit === digit);
+      if (!key) words = [wrongKey(v.state.lang)];
+      else {
+        if (v.c.call_status === "ringing") await this.answerCall(id, "phone");
+        const replies = await this.customerSays(id, key.text);
+        v = await read();
+        words = withoutAddress(replies, v.state, String(v.shipment.address?.line1 ?? ""));
+        if (digit === "0") v.menu = []; // our team takes it from here
+      }
+    }
+    return { lang: v.state.lang, words, menu: v.menu, seen: v.last };
+  }
+
+  /** The provider says the phone call is over. */
+  async phoneEnded(id: string): Promise<void> {
+    await this.#lock.run(id, async () => {
+      const { c, shipment } = await this.load(id);
+      if (c.call_via !== "phone") return;
+      if (c.call_status === "ringing") {
+        await this.event(this.db, shipment.id, id, "customer", "call_missed", "Nobody pressed a key");
+        await this.#giveUp(id, "missed", "No reply after one reminder and one phone call");
+      } else if (c.call_status === "active") {
+        await this.db.query("update conversations set call_status='ended' where id=$1", [id]);
+        await this.event(this.db, shipment.id, id, "customer", "call_ended");
+      }
+      await this.db.query("update conversations set call_via=null where id=$1", [id]);
+    });
+    this.#changed(id);
+  }
+
+  /** The customer allowed this browser to ring with the page closed. */
+  async savePush(id: string, endpoint: string | null): Promise<void> {
+    const { shipment } = await this.load(id);
+    await this.db.query("update conversations set push_endpoint=$2 where id=$1", [id, shipment.opted_out ? null : endpoint]);
+  }
+
+  async speak(id: string, messageId: number): Promise<Buffer> {
+    const { c } = await this.load(id);
+    const m = (await this.db.query("select body from messages where conversation_id=$1 and id=$2 and role <> 'customer'", [id, messageId]))[0];
+    if (!m) throw new NotFound("No such message");
+    return speech(m.body, c.lang as Lang);
   }
 
   /** Testers can skip the two hours of silence that normally come before a call. */
@@ -631,15 +719,15 @@ export class Rescue {
       const { c, shipment } = await this.load(id);
       if (c.source !== "simulator") throw new NotFound("No such conversation");
       if (!callable(c, shipment) || c.call_status === "ringing" || c.call_status === "active") throw new BadRequest("This chat cannot be called right now");
-      await this.#ring(id, shipment);
+      await this.#ring(id, c, shipment);
     });
   }
 
-  async answerCall(id: string): Promise<void> {
+  async answerCall(id: string, via: "web" | "phone" = "web"): Promise<void> {
     await this.#lock.run(id, async () => {
       const { c, shipment } = await this.load(id);
       // A missed call can still be picked up later: that is the customer calling back.
-      if (!callable(c, shipment) || !["ringing", "missed"].includes(c.call_status)) throw new BadRequest("This call has ended");
+      if (!callable(c, shipment) || !["ringing", "missed"].includes(c.call_status) || (c.call_via === "phone") !== (via === "phone")) throw new BadRequest("This call has ended");
       const lang = c.lang as Lang;
       const env = this.#env(shipment, await this.brand(shipment.brand), (await this.tms(shipment.account_id)).client);
       const reminder = say("reminder", lang, { brand: env.facts.brand, item: env.facts.item });
@@ -662,6 +750,7 @@ export class Rescue {
   async endCall(id: string): Promise<void> {
     await this.#lock.run(id, async () => {
       const { c, shipment } = await this.load(id);
+      if (c.call_via === "phone") return; // the page cannot hang up a phone
       if (c.call_status === "ringing") {
         await this.event(this.db, shipment.id, id, "customer", "call_declined");
         await this.#giveUp(id, "declined", "Declined the voice call");

@@ -18,6 +18,7 @@ const EVENT = {
   write_blocked: "Double booking prevented", write_failed: "Update not confirmed", message_after_opt_out: "Customer wrote after STOP",
   call_placed: "Voice call placed", call_answered: "Answered the voice call", call_missed: "Missed the voice call",
   call_declined: "Declined the voice call", call_ended: "Voice call ended",
+  phone_dialled: "Phone call placed", phone_failed: "Phone call refused",
   phone_viewed: "Phone number viewed", chat_started_by_desk: "Chat started by the desk",
 };
 const ACTION = { reattempt: "Book a new slot", address: "Change address", prepaid: "Switch to online payment", rto: "Mark for return" };

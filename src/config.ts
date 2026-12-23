@@ -16,6 +16,18 @@ export interface OpsUser {
   role: "lead" | "desk";
 }
 
+/** A Twilio account. Off unless every value is set. */
+export interface PhoneConfig {
+  sid: string;
+  token: string;
+  from: string;
+  /** Numbers that may be dialled, or "all" once Legal has approved real customers. */
+  allow: string[] | "all";
+  /** Demo chats ring this number instead of the sandbox customer's. */
+  testNumber: string | null;
+  dailyMax: number;
+}
+
 export interface Config {
   production: boolean;
   port: number;
@@ -45,6 +57,7 @@ export interface Config {
   /** One web voice call when the reminder gets no answer, before the desk gets the chat. */
   voiceCalls: boolean;
   voiceCostInr: number;
+  phone: PhoneConfig | null;
   pollSeconds: number;
   keepAwake: boolean;
 }
@@ -64,6 +77,14 @@ function opsUsers(production: boolean): OpsUser[] {
     users.push({ email, password, name: name || email, role: role === "lead" ? "lead" : "desk" });
   }
   return users;
+}
+
+function phone(): PhoneConfig | null {
+  const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_FROM_NUMBER: from } = env;
+  if (!sid || !token || !from) return null;
+  const list = (env.PHONE_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const testNumber = env.PHONE_TEST_NUMBER?.trim() || null;
+  return { sid, token, from, testNumber, dailyMax: num("PHONE_DAILY_MAX", 20), allow: list.includes("all") ? "all" : testNumber ? [...list, testNumber] : list };
 }
 
 /** GEMINI_FALLBACK_MODEL=none turns it off. */
@@ -107,6 +128,7 @@ export function loadConfig(): Config {
     handoffMinutes: num("HANDOFF_AFTER_MINUTES", 60),
     voiceCalls: flag("VOICE_CALLS", true),
     voiceCostInr: num("VOICE_COST_INR_PER_CALL", 0),
+    phone: phone(),
     pollSeconds: num("POLL_SECONDS", 120),
     keepAwake: flag("KEEP_AWAKE"),
   };

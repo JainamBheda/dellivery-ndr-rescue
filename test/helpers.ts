@@ -36,7 +36,7 @@ export interface Chat {
 }
 
 let n = 0;
-export async function world(o: { at?: number; llm?: ServiceDeps["llm"]; config?: Partial<Config> } = {}): Promise<World> {
+export async function world(o: { at?: number; llm?: ServiceDeps["llm"]; fetch?: typeof fetch; config?: Partial<Config> } = {}): Promise<World> {
   const db = await testDb();
   const tms = new FakeTms();
   const clock = { at: o.at ?? TUESDAY };
@@ -45,6 +45,7 @@ export async function world(o: { at?: number; llm?: ServiceDeps["llm"]; config?:
     db,
     config: { ...loadConfig(), databaseUrl: null, gemini: null, ...o.config },
     llm: o.llm ?? null,
+    ...(o.fetch && { fetch: o.fetch }),
     now: () => new Date(clock.at),
     tmsFor: (apiKey) => new TmsClient({ baseUrl: "http://tms.test", apiKey, fetch: tms.fetch, limiter: new RateLimiter(1e6), sleep: async () => {} }),
   });

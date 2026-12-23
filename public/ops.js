@@ -16,6 +16,8 @@ const EVENT = {
   switched_to_prepaid: "Switched to online payment", rto_confirmed: "Return confirmed", opted_out: "Customer opted out",
   closed_politely: "Closed politely", write_rejected: "TMS refused the update", write_delayed: "TMS did not answer",
   write_blocked: "Double booking prevented", write_failed: "Update not confirmed", message_after_opt_out: "Customer wrote after STOP",
+  call_placed: "Voice call placed", call_answered: "Answered the voice call", call_missed: "Missed the voice call",
+  call_declined: "Declined the voice call", call_ended: "Voice call ended",
   phone_viewed: "Phone number viewed", chat_started_by_desk: "Chat started by the desk",
 };
 const ACTION = { reattempt: "Book a new slot", address: "Change address", prepaid: "Switch to online payment", rto: "Mark for return" };
@@ -26,7 +28,14 @@ let openId = null;
 let brands = [];
 
 const option = (value, label, current) => h("option", { value, selected: value === current }, label);
-const oops = (err) => (err.status === 401 ? login() : alert(err.message));
+const toasts = h("div", { class: "toasts", role: "status" });
+document.body.append(toasts);
+function toast(message, kind = "bad") {
+  const t = h("div", { class: `toast ${kind}` }, message);
+  toasts.append(t);
+  setTimeout(() => t.remove(), 7000);
+}
+const oops = (err) => (err.status === 401 ? login() : toast(err.message));
 
 // --- sign in -----------------------------------------------------------------------------
 
@@ -35,6 +44,14 @@ function login() {
   stream?.close();
   stream = null;
   const error = h("p", { class: "error", role: "alert", hidden: true });
+  const demo = h("div", { class: "demo-logins" });
+  api("/api/demo/logins").then((users) => users.length && demo.replaceChildren(h("p", { class: "small muted" }, "Test logins, sandbox data only"),
+    h("div", { class: "checks" }, users.map((u) => h("button", { type: "button", onclick: (e) => {
+      const f = e.target.closest("form");
+      f.email.value = u.email;
+      f.password.value = u.password;
+      f.requestSubmit();
+    } }, `Sign in as ${u.role}`))))).catch(() => {});
   root.replaceChildren(h("main", { class: "login" }, h("form", {
     class: "panel",
     onsubmit: async (e) => {
@@ -49,7 +66,7 @@ function login() {
     },
   }, h("h1", {}, "NDR desk"), h("label", {}, "Email", h("input", { name: "email", type: "email", required: true, autocomplete: "username" })),
   h("label", {}, "Password", h("input", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
-  error, h("button", { class: "primary" }, "Sign in"))));
+  error, h("button", { class: "primary" }, "Sign in"), demo)));
 }
 
 // --- frame -------------------------------------------------------------------------------
@@ -63,7 +80,7 @@ function shell() {
   view = h("main", { class: "view" });
   const status = h("span", { class: "small muted" });
   root.replaceChildren(h("div", { class: "console" },
-    h("header", { class: "topbar" }, h("h2", {}, "NDR desk"),
+    h("header", { class: "topbar" }, h("span", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: "24", height: "24" }), "NDR desk"),
       h("nav", {}, Object.entries(PAGES).map(([k, [label]]) => h("a", { href: `#${k}`, "data-page": k }, label))),
       h("div", { class: "right" }, status, h("span", { class: "small" }, `${me.name} (${me.role})`),
         h("button", { onclick: async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); login(); } }, "Sign out"))),
@@ -159,8 +176,9 @@ async function loadList() {
 }
 const mark = () => { for (const r of listEl.querySelectorAll(".row")) r.setAttribute("aria-current", String(r.dataset.id === openId)); };
 
+const initials = (name) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 const row = (c) => h("button", { class: "row", "data-id": c.id, onclick: () => (location.hash = `chats/${c.id}`) },
-  h("span", { class: "top" }, h("span", { class: "name clip" }, c.customer_name), h("span", { class: "small muted num" }, c.last_message_at ? stamp(c.last_message_at) : "")),
+  h("span", { class: "top" }, h("span", { class: "face", "aria-hidden": "true" }, initials(c.customer_name)), h("span", { class: "name clip" }, c.customer_name), h("span", { class: "small muted num" }, c.last_message_at ? stamp(c.last_message_at) : "")),
   h("span", { class: "small muted clip" }, `${c.brand}, ${c.city}, ₹${c.amount}`),
   h("span", { class: "small clip" }, `${{ customer: "Customer: ", human: "Desk: " }[c.last_role] ?? ""}${c.last_text ?? "No message sent"}`),
   h("span", { class: "bottom" }, h("span", { class: `tag ${c.status}` }, c.status === "resolved" ? OUTCOME[c.outcome] ?? "Resolved" : STATUS[c.status]), h("span", { class: "small muted" }, `${REASON[c.reason_code]}, ${LANG[c.lang]}`)));
@@ -192,6 +210,7 @@ async function openChat() {
             ? h("button", { onclick: act(() => api(`/api/ops/conversations/${id}/handback`, { method: "POST", body: {} })) }, "Hand back to agent")
             : h("button", { class: "primary", onclick: act(() => api(`/api/ops/conversations/${id}/takeover`, { method: "POST", body: {} })) }, "Take over"))),
       c.phase === "opted_out" ? h("p", { class: "notice" }, "This customer said STOP. Nobody can message them.") : c.desk_reason ? h("p", { class: "notice" }, c.desk_reason) : null,
+      ["ringing", "active"].includes(c.call) ? h("p", { class: "notice live" }, c.call === "ringing" ? "Voice call: ringing now" : "Voice call: the customer is on the line") : null,
       human ? h("p", { class: "small muted" }, `${c.assigned_to} has this chat. The agent is quiet.`) : null),
     bubbles,
     human && c.phase !== "opted_out" ? h("form", {
@@ -280,7 +299,8 @@ function actions(c, act) {
         if (!confirm(`${ACTION[body.kind]} for ${s.customer_name}?`)) return;
         act(async () => {
           const r = await api(`/api/ops/conversations/${c.id}/actions`, { method: "POST", body });
-          if (r.status !== "succeeded") alert({ pending: "The TMS has not answered yet. We keep trying; do not send it again.", conflict: "The TMS already has a different outcome for this shipment. Nothing was changed.", rejected: `The TMS refused this (${r.code}).` }[r.status] ?? "Not sent.");
+          if (r.status === "succeeded") toast("Saved in the TMS", "good");
+          else toast({ pending: "The TMS has not answered yet. We keep trying; do not send it again.", conflict: "The TMS already has a different outcome for this shipment. Nothing was changed.", rejected: `The TMS refused this (${r.code}).` }[r.status] ?? "Not sent.");
         })();
       },
     }, kind, fields, h("button", {}, "Send to the TMS")));
@@ -317,15 +337,22 @@ async function metricsPage(source = "") {
     }));
     return h("section", {}, h("h3", {}, title), rows.length ? grid : h("p", { class: "muted small" }, "No chats yet."));
   };
+  const steps = [["Contacted", m.contacted], ["Replied", m.replied], ["Resolved", m.resolved], ["Rescued", m.rescued]];
+  const funnel = h("div", { class: "funnel" }, steps.map(([label, n]) => {
+    const fill = h("div", { class: "fill" });
+    fill.style.width = `${m.contacted ? (100 * n) / m.contacted : 0}%`;
+    return h("div", { class: "step" }, h("div", { class: "line" }, h("strong", {}, label), h("span", { class: "num" }, `${n}, ${pct(n, m.contacted)}`)), h("div", { class: "track" }, fill));
+  }));
   view.replaceChildren(h("div", { class: "pad" },
     h("div", { class: "checks" }, h("h1", {}, "Metrics"), h("select", { "aria-label": "Source", onchange: (e) => metricsPage(e.target.value).catch(oops) }, [["", "Live and demo"], ["live", "Live only"], ["simulator", "Demo only"], ["eval", "Automated tests"], ["all", "Everything"]].map(([k, v]) => option(k, v, source)))),
+    funnel,
     h("div", { class: "tiles" },
-      tile("Contacted", String(m.contacted), `${m.replied} replied`),
-      tile("Resolved", String(m.resolved), `${pct(m.resolved, m.contacted)} of contacted`),
-      tile("Rescued", pct(m.rescued, m.contacted), `${m.rescued} ${m.rescued === 1 ? "shipment" : "shipments"}`),
+      tile("Rescued", pct(m.rescued, m.contacted), `${m.rescued} of ${m.contacted} contacted`),
+      tile("Contacted in 30 min", pct(m.within_30, m.contacted), `${m.within_30} of ${m.contacted}, target 95%`),
       tile("Time to resolve", took(m.median_seconds), "median, target under 2 h"),
       tile("Cost per rescue", m.cost_per_rescue === null ? "No data" : `₹${m.cost_per_rescue.toFixed(2)}`, `₹${m.cost_inr.toFixed(2)} in total, limit ₹10`),
       tile("With the desk", String(m.with_desk), "waiting for or with a person"),
+      tile("Voice calls", String(m.called), `${m.call_answered} answered, ${m.call_rescued} rescued`),
       tile("Returns", String(m.returned), "customer confirmed"),
       tile("Opted out", String(m.opted_out), "never messaged again")),
     h("p", { class: "small muted" }, `Rescued means a new visit, a corrected address or a switch to online payment was confirmed by the customer and accepted by the TMS. The sandbox does not report the final delivery. TMS updates: ${m.writes.ok} done, ${m.writes.retried} needed a retry, ${m.writes.pending} waiting, ${m.writes.failed} not confirmed.`),

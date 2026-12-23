@@ -27,7 +27,7 @@ class HttpError extends Error {
 
 const REASONS: readonly ReasonCode[] = ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED", "COD_NOT_READY"];
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml" };
-const FILES = ["index.html", "chat.html", "ops.html", "app.css", "common.js", "index.js", "chat.js", "ops.js", "icon.svg"];
+const FILES = ["index.html", "chat.html", "ops.html", "app.css", "common.js", "index.js", "chat.js", "call.js", "ops.js", "icon.svg"];
 const WEEK = 7 * 86_400_000;
 
 /** Small in-memory limiter for the public, unauthenticated routes. */

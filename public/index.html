@@ -8,24 +8,25 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+  <header class="site">
+    <span class="brand"><img src="/icon.svg" alt="" width="26" height="26"> Dellivery NDR rescue</span>
+    <a class="button" href="/ops">Open the ops console</a>
+  </header>
   <main class="landing">
-    <div>
-      <h1>Rescue failed deliveries over chat</h1>
-      <p class="lede">When a cash-on-delivery attempt fails, this agent messages the customer in their language, fixes the problem, and writes the result to the transport system. The desk can watch every chat and step in.</p>
+    <div class="hero">
+      <h1>A failed delivery, fixed in one chat</h1>
+      <p class="lede">The agent messages the customer in English, Hinglish, Hindi or Tamil, agrees a fix, and books it in the transport system. If nobody replies, it calls. The desk can step in at any time.</p>
     </div>
-    <div class="split">
-      <form class="panel" id="start">
-        <h2>Try it as a customer</h2>
-        <p class="muted small">This creates a fresh failed delivery in the TMS sandbox and opens its chat. Reply in any of the four languages, whatever you pick here.</p>
-        <label>Why did the delivery fail?
-          <select name="reason_code">
-            <option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option>
-            <option value="ADDRESS_ISSUE">Address issue</option>
-            <option value="COD_NOT_READY">Cash was not ready</option>
-            <option value="CUSTOMER_REFUSED">Customer refused</option>
-            <option value="FUTURE_DELIVERY_REQUESTED">Asked for a later day</option>
-          </select>
-        </label>
+    <form id="start">
+      <fieldset class="reasons">
+        <legend>Why did the delivery fail?</legend>
+        <label><input type="radio" name="reason_code" value="CUSTOMER_NOT_REACHABLE" checked><strong>Not reachable</strong><span>Nobody answered the door or phone</span></label>
+        <label><input type="radio" name="reason_code" value="ADDRESS_ISSUE"><strong>Address issue</strong><span>The house number is missing</span></label>
+        <label><input type="radio" name="reason_code" value="COD_NOT_READY"><strong>Cash not ready</strong><span>Can switch to paying online</span></label>
+        <label><input type="radio" name="reason_code" value="CUSTOMER_REFUSED"><strong>Refused</strong><span>Turned away at the door</span></label>
+        <label><input type="radio" name="reason_code" value="FUTURE_DELIVERY_REQUESTED"><strong>Asked for later</strong><span>Wants another day</span></label>
+      </fieldset>
+      <div class="start-row">
         <label>First message in
           <select name="language">
             <option value="en">English</option>
@@ -36,22 +37,20 @@
         <label>Customer name
           <input name="customer_name" value="Asha Rao" maxlength="40" autocomplete="off">
         </label>
-        <p class="error" id="error" role="alert" hidden></p>
-        <button class="primary">Start chat</button>
-      </form>
-      <section class="panel">
-        <h2>For the NDR desk</h2>
-        <p>Live chats, filters, takeover, the timeline of each shipment, and metrics.</p>
-        <p><a href="/ops">Open the ops console</a></p>
-        <h2>Things to try</h2>
-        <ul class="small">
-          <li>"kal nahi, parso shaam ko aana"</li>
-          <li>"Give me 10% discount and I will take it"</li>
-          <li>An address with a five-digit pincode</li>
-          <li>"STOP", then keep writing</li>
-        </ul>
-      </section>
-    </div>
+        <button class="primary big">Start chat</button>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+      <p class="muted small">This creates a real failed delivery in the TMS sandbox. Reply in any of the four languages.</p>
+    </form>
+    <section class="try">
+      <h2>Things to try</h2>
+      <ul>
+        <li><q lang="hi-Latn">kal nahi, parso shaam ko aana</q> <span class="muted">It drops tomorrow and books the day after</span></li>
+        <li><q>Give me 10% discount and I will take it</q> <span class="muted">It never promises money</span></li>
+        <li>An address with a five-digit pincode <span class="muted">It asks again before saving</span></li>
+        <li><q>STOP</q>, then keep writing <span class="muted">It goes silent for good</span></li>
+      </ul>
+    </section>
   </main>
   <script type="module" src="/index.js"></script>
 </body>

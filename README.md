@@ -1,8 +1,8 @@
 # Dellivery NDR rescue
 
-When a cash-on-delivery attempt fails, this agent messages the customer in English, Hinglish, Hindi or Tamil, fixes the problem, and writes the result back to the transport system (TMS). The desk can watch every chat and take over.
+When a cash-on-delivery attempt fails, this agent messages the customer in English, Hinglish, Hindi or Tamil, fixes the problem, and writes the result back to the transport system (TMS). If the customer ignores the chat and one reminder, it calls them once by voice. The desk can watch every chat and take over.
 
-**Live link:** not deployed yet
+**Live link:** https://dellivery-ndr-rescue-snbq.onrender.com
 
 | Page | What it is |
 |---|---|
@@ -39,11 +39,12 @@ Add `GEMINI_API_KEY` to `.env` to turn on the AI fallback. Without it the agent 
 npm test                # agent, TMS failures, privacy, HTTP and console tests
 npm run eval            # plays the 300 sample chats and checks the TMS after each
 npm run eval -- --unseen --llm   # 48 unseen chats with real Gemini calls (needs GEMINI_API_KEY)
+npm run check:hooks     # plays 18 customers through the test hooks against the real TMS sandbox
 npm run typecheck
 npm run check:secrets   # scans the full git history
 ```
 
-CI runs all of these on every push, and runs the tests again on a real Postgres server.
+CI runs all of these on every push except the two that need the real Gemini or TMS, and runs the tests again on a real Postgres server.
 
 ### Deploy (Render and Neon)
 
@@ -79,7 +80,20 @@ curl -X POST $URL/api/eval/conversations/$ID/messages -H 'content-type: applicat
 | G2 | Rules per brand: tone, allowed actions, languages | Done |
 | Bonus | Pincode check before an address is saved | Done |
 | Bonus | Replies in Hindi and Tamil script | Done. Not yet reviewed by a native speaker |
-| Bonus | Outbound voice call | Not built |
+| Bonus | Voice call when the customer does not reply | Done, as a call in the browser. Not connected to the phone network |
+
+### Voice call
+
+If the reminder gets no answer, the agent rings the customer's chat page once, inside contact hours. If nobody picks up in 45 seconds, the desk gets the chat and the customer can still call back. To try it, start a chat and press **Ring this customer**.
+
+- The agent's fixed replies are spoken aloud, and the customer's words take the same path as a typed message. So it reads the details back before booking, STOP works, and it cannot book twice.
+- **It does not dial a phone.** It only rings while the chat page is open. A real call needs a telephony provider and a registered number.
+- Listening uses the browser's speech service (Chrome and Edge), which for most browsers runs on the maker's servers. So in address chats the microphone stays off until the address is saved, and the customer types it. In other chats a customer could still say an address aloud. A real rollout needs a speech provider that Legal has approved.
+- How well it hears, and whether a Hindi or Tamil voice is available, depends on the customer's device. Every call can also be answered by typing.
+
+### Test through the hooks
+
+`npm run check:hooks` creates fresh deliveries in the real TMS sandbox, plays 18 customers in four languages through `/api/eval`, then reads the TMS. On 23 Dec 2026, with real Gemini and a third of write responses lost on purpose, 18 of 18 ended right and nothing was booked twice. These 18 are common cases and we wrote them, so this checks the whole path and is not a measure of unseen accuracy.
 
 ### Eval result
 
@@ -108,7 +122,7 @@ Measured on the unseen chats with Gemini: 41 calls for 48 chats cost ₹0.74, so
 
 **In the product:** Gemini only labels masked messages that the local rules cannot read. It never writes to a customer, sees an address, or decides an action. `gemini-3.5-flash-lite` answers first. If Google is overloaded or slow, one retry goes to `gemini-3.1-flash-lite`, within 12 seconds in all. In tests on 22 Dec 2026, a quarter to a third of single calls failed with "high demand" (503) or a timeout, and the retry on a second model cut that to about 1 in 10. When both fail, the rules answer, and they ask again rather than guess. On Google's free tier, prompts may be used to improve Google products, so use a paid key for real customers.
 
-**While building:** Claude Code (Claude Opus 5.5) wrote most of the code, tests and documents, working from the brief. Mistakes in its work that testing caught:
+**While building:** Claude Code (Claude Opus 5.5 and 5.6) wrote most of the code, tests and documents, working from the brief. Mistakes in its work that testing caught:
 
 | Mistake | How it was found | Fix |
 |---|---|---|
@@ -121,4 +135,5 @@ Measured on the unseen chats with Gemini: 41 calls for 48 chats cost ₹0.74, so
 | "Wapas aa jaunga" (I'll come back) counted as "send it back", and the same in Hindi and Tamil | Unseen eval | These words now need a verb such as "le jao" or "bhej do" |
 | With two days in one message, the rules picked one | Unseen eval | They ask again. A refusal that gives a delivery time is not acted on either |
 | Gemini read angry messages as STOP, so the TMS got an opt-out | Unseen eval, real Gemini calls | The prompt follows the client's rule: anger gets a polite close |
+| Customer chats could wait behind the background TMS sync | Reading the limiter after five chats at once timed out on the live site | The sync now uses a third of its share while people are chatting |
 | "Koi message nahi chahiye" and similar Hindi and Tamil ways to say STOP were caught only by Gemini | Checking the fix above | Added to the local STOP rules, which work without Gemini |

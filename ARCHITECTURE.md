@@ -43,6 +43,10 @@ flowchart LR
 
 Gemini answers "high demand" (503) or hangs in bursts. A failed or slow call (6 seconds) gets one retry on a second model, `gemini-3.1-flash-lite`, within 12 seconds in all; the two rarely fail at the same moment. A 400 or a 429 is not retried. After three failed messages in a row, Gemini is skipped for a minute. Whenever it cannot help, the rules' reading is used, and if that is not enough the agent asks again, then hands the chat to the desk.
 
+## Reminder, voice call, desk
+
+Silence leads to one reminder, then one voice call, then the desk. The chat stores the call's state (`ringing`, `active`, `ended`, `missed`, `declined`), and the customer's page shows it. The browser does the speaking and listening ([public/call.js](public/call.js)); the server only ever sees text, which goes through steps 1 to 6 above. There is no call outside contact hours, after STOP, or while a person has the chat.
+
 ## Never booking twice
 
 The TMS books again for every new idempotency key, and it sometimes loses the reply to a write that worked. Four things prevent a double booking:
@@ -82,6 +86,7 @@ The schema is in [src/db.ts](src/db.ts).
 | Always confirm before writing | A wrong booking costs more than one extra message | One more message per chat |
 | Polling every 2 minutes plus the webhook | The TMS team says the webhook drops events | Uses part of the 30 requests a minute |
 | One process, with locks in memory | Simple, and enough for the pilot | For several servers, the per-chat lock must move to Postgres. Bookings are already safe, because the database enforces them |
+| Voice call in the browser | Free, works today, and uses the same agent and guards | Rings only while the chat page is open. Speech is turned into text by the browser maker's service, so addresses are typed |
 | Web chat instead of WhatsApp | Real WhatsApp needs business approval | The channel still has to be connected |
 | "Rescued" means confirmed and accepted by the TMS | The sandbox never reports the final delivery | It overstates real deliveries until that feed exists |
 | Plain JavaScript pages, no build step | Fast to load and easy to change on site | A larger console would need a framework |

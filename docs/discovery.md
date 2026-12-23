@@ -46,7 +46,7 @@ About 18% of cash-on-delivery shipments fail on the first attempt. The courier m
 
 **Out, and why:**
 - **Real WhatsApp:** needs a verified business account and approved templates. The web chat runs the same agent, so only the channel changes.
-- **Calls over the phone network:** they need a telephony provider and a registered number. The pilot has one voice call in the browser for customers who ignore the reminder.
+- **Phone calls to real customers:** built with keypad answers, but off. They need a Twilio account, a suitable number and Legal's approval. Until then the one voice call rings in the browser.
 - **Changing a booked slot automatically:** the TMS books a second visit instead of replacing the first, so a change goes to the desk.
 - **Discounts, refunds, free delivery:** forbidden by the brief.
 

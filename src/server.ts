@@ -5,6 +5,8 @@ import { DEMO_USERS } from "./config.ts";
 import { safeEqual } from "./crypto.ts";
 import { log } from "./log.ts";
 import * as ops from "./ops.ts";
+import { twiml } from "./phone.ts";
+import { pushEndpoint } from "./push.ts";
 import type { Poller } from "./poller.ts";
 import { BadRequest, NotFound, type Rescue } from "./service.ts";
 import { TmsRejected, TmsUnavailable } from "./tms/client.ts";
@@ -27,7 +29,7 @@ class HttpError extends Error {
 
 const REASONS: readonly ReasonCode[] = ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED", "COD_NOT_READY"];
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml" };
-const FILES = ["index.html", "chat.html", "ops.html", "app.css", "common.js", "index.js", "chat.js", "call.js", "ops.js", "icon.svg"];
+const FILES = ["index.html", "chat.html", "ops.html", "app.css", "common.js", "index.js", "chat.js", "call.js", "ops.js", "sw.js", "icon.svg"];
 const WEEK = 7 * 86_400_000;
 
 /** Small in-memory limiter for the public, unauthenticated routes. */
@@ -118,9 +120,11 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
     const { c, shipment } = await service.load(cid);
     const messages = await db.query("select id, role, author, body, via, created_at from messages where conversation_id=$1 order by id", [cid]);
     return {
-      brand: shipment.brand, awb: shipment.awb, lang: c.lang, reason: shipment.reason_code, controller: c.controller, phase: c.phase, call: c.call_status,
-      // An address must not be spoken: the browser turns speech into text on someone else's server.
-      typeOnly: shipment.reason_code === "ADDRESS_ISSUE" && !c.state.done.address,
+      brand: shipment.brand, awb: shipment.awb, lang: c.lang, reason: shipment.reason_code, controller: c.controller, phase: c.phase,
+      // A phone call is not something this page can answer.
+      call: c.call_via === "phone" && ["ringing", "active"].includes(c.call_status) ? "phone" : c.call_status,
+      // Until the address is saved, speech must stay on the device: most browsers turn it into text on someone else's server.
+      addressOpen: shipment.reason_code === "ADDRESS_ISSUE" && !c.state.done.address,
       messages: messages.map((m) => ({ id: Number(m.id), role: m.role, author: m.role === "human" ? m.author : null, body: m.body, voice: m.via === "voice", at: m.created_at })),
       // Testers who started their own demo chat also see what changed in the TMS.
       ...(c.source === "simulator" && {
@@ -164,6 +168,22 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
     }
     return chatView(id(req));
   });
+  // Browser notifications, so a call can ring while the page is closed.
+  app.get("/api/push-key", async () => ({ key: service.push.publicKey }));
+  app.post("/api/chat/:id/push", async (req) => {
+    chatLimit(req.ip);
+    const endpoint = pushEndpoint(body(req).endpoint);
+    if (!endpoint) throw new BadRequest("This browser's notification service is not supported");
+    await service.savePush(id(req), endpoint);
+    return { ok: true };
+  });
+  const speechLimit = throttle(40, 60_000);
+  app.get("/api/chat/:id/speech/:message", async (req, reply) => {
+    speechLimit(req.ip);
+    const wav = await service.speak(id(req), Number((req.params as { message: string }).message) || 0);
+    return reply.header("content-type", "audio/wav").header("cache-control", "private, max-age=3600").send(wav);
+  });
+  if (service.phone) await app.register(phoneRoutes);
   app.get("/api/chat/:id/stream", async (req, reply) => {
     const { c } = await service.load(id(req));
     stream(req, reply, (e) => (e.conversation === c.id ? {} : null));
@@ -306,6 +326,24 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
   }
 
   return app;
+
+  /** In a scope of its own, so no other route accepts form posts. */
+  async function phoneRoutes(scope: FastifyInstance): Promise<void> {
+    const phone = service.phone!;
+    scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, text, done) => done(null, Object.fromEntries(new URLSearchParams(String(text)))));
+    scope.addHook("preHandler", async (req) => {
+      if (!phone.signed(`${config.publicUrl}${req.raw.url}`, body(req) as Record<string, string>, req.headers["x-twilio-signature"])) throw new HttpError(403, "Bad signature");
+    });
+    scope.post("/api/phone/:id/step", async (req, reply) => {
+      const digit = body(req).Digits;
+      const step = await service.phoneStep(id(req), typeof digit === "string" ? digit : null, Number((req.query as { seen?: string }).seen) || 0);
+      return reply.type("text/xml; charset=utf-8").send(twiml(step.lang, step.words, step.menu, `${service.phoneUrl(id(req))}/step?seen=${step.seen}`));
+    });
+    scope.post("/api/phone/:id/status", async (req, reply) => {
+      await service.phoneEnded(id(req));
+      return reply.code(204).send();
+    });
+  }
 
   function parseIntent(b: Record<string, unknown>): WriteIntent {
     switch (b.kind) {

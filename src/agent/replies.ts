@@ -50,6 +50,8 @@ export function dayName(lang: Lang, date: string, now: Date): string {
   const rel = REL[lang][daysBetween(istToday(now), date)];
   return rel ? `${rel} (${full})` : full;
 }
+/** "22 Dec", with nothing else in it that could name a second day. */
+export const dateName = (lang: Lang, date: string): string => `${Number(date.slice(8))} ${MONTH[lang][Number(date.slice(5, 7)) - 1]}`;
 export const slotName = (lang: Lang, slot: Slot): string => SLOT[lang][slot];
 export const when = (lang: Lang, date: string, slot: Slot, now: Date): string => `${dayName(lang, date, now)} ${SLOT[lang][slot]}`;
 
@@ -286,6 +288,8 @@ export function opener(f: Facts, lang: Lang, need: AddressNeed, opts: { warm?: b
   const hello = fill(HELLO, lang, v) + (opts.warm ? " 👋" : "");
   return `${hello} ${fill(OPENER[f.reason], lang, v)}\n${STOP_HINT[lang]}`;
 }
+
+export const hello = (lang: Lang, name: string): string => fill(HELLO, lang, { name });
 
 /** The first thing said on a voice call. If the customer had already replied, it picks up where the chat stopped. */
 export function callOpener(f: Facts, lang: Lang, need: AddressNeed, lastQuestion: string | null): string {

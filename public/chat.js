@@ -6,6 +6,8 @@ const $ = (x) => document.getElementById(x);
 const box = $("bubbles");
 const input = $("text");
 let busy = false;
+/** Offered only while the customer has not decided yet, and only where the browser can do it. */
+let canNotify = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && Notification.permission === "default";
 const call = createCall({ id, mount: document.querySelector(".wa"), onUpdate: (chat, err) => (chat ? render(chat) : fail(err.message)) });
 
 const QUICK = {
@@ -25,7 +27,9 @@ function render(chat) {
 
   const reachable = ["open", "confirming"].includes(chat.phase) && chat.controller !== "human";
   $("missed").hidden = !(chat.call === "missed" && reachable);
-  $("ring-card").hidden = !reachable || ["ringing", "active"].includes(chat.call);
+  $("on-phone").hidden = chat.call !== "phone";
+  $("notify").hidden = !(canNotify && reachable && !["ringing", "active", "missed", "phone"].includes(chat.call));
+  $("ring-card").hidden = !reachable || ["ringing", "active", "phone"].includes(chat.call);
   $("ring-small").hidden = !chat.tms || $("ring-card").hidden;
   call.sync(chat);
 
@@ -93,6 +97,25 @@ for (const button of [$("ring"), $("ring-small")]) button.addEventListener("clic
   }
 });
 
+async function subscribe() {
+  // One worker per chat, so the notification knows which chat to open.
+  const worker = await navigator.serviceWorker.register("/sw.js", { scope: `/c/${id}` });
+  for (let i = 0; !worker.active && i < 50; i++) await new Promise((done) => setTimeout(done, 100));
+  const { key } = await api("/api/push-key");
+  const bytes = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+  await api(`/api/chat/${id}/push`, { method: "POST", body: { endpoint: sub.endpoint } });
+}
+$("allow").addEventListener("click", async () => {
+  canNotify = false;
+  $("notify").hidden = true;
+  try {
+    if ((await Notification.requestPermission()) === "granted") await subscribe();
+  } catch {
+    fail("Notifications could not be turned on. We can still call while this page is open.");
+  }
+});
+
 async function refresh() {
   if (busy || call.active) return;
   try {
@@ -105,6 +128,8 @@ async function refresh() {
   }
 }
 await refresh();
+// Allowed on an earlier delivery: this chat may ring too.
+if ("serviceWorker" in navigator && "PushManager" in window && window.Notification?.permission === "granted") subscribe().catch(() => {});
 const live = new EventSource(`/api/chat/${id}/stream`);
 live.onmessage = refresh;
 // Phones drop the stream in the background, so catch up when the tab returns.

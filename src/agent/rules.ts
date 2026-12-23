@@ -41,6 +41,13 @@ const weekday = (i: number): Rule => [
 const offset = (days: number): Hit => ({ day: { kind: "offset", days } });
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Only read right after a number: "मई" and "மே" are too short to trust alone. */
+const SCRIPT_MONTHS: [RegExp, string][] = [
+  [/जनवरी|ஜனவரி/u, "jan"], [/फ[़]?रवरी|பிப்ரவரி/u, "feb"], [/मार्च|மார்ச்/u, "mar"], [/अप्रैल|ஏப்ரல்/u, "apr"], [/मई|மே/u, "may"], [/जून|ஜூன்/u, "jun"],
+  [/जुलाई|ஜூலை/u, "jul"], [/अगस्त|ஆகஸ்ட்/u, "aug"], [/सितंबर|सितम्बर|செப்டம்பர்/u, "sep"], [/अक्टूबर|अक्तूबर|அக்டோபர்/u, "oct"], [/नवंबर|नवम्बर|நவம்பர்/u, "nov"], [/दिसंबर|दिसम्बर|டிசம்பர்/u, "dec"],
+];
+const latinMonths = (t: string): string =>
+  SCRIPT_MONTHS.reduce((x, [name, en]) => x.replace(new RegExp(`(\\d{1,2})\\s*(?:${name.source})(?![\\p{L}\\p{M}])`, "gu"), `$1 ${en}`), t);
 const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const monthNo = (s: string) => MONTHS.indexOf(s.slice(0, 3).toLowerCase()) + 1;
 const HOUR = "(?:(?:around|after|before|by|at|post|till|until) )?(\\d{1,2})(?:[:.]\\d{2})?";
@@ -206,7 +213,7 @@ export interface RuleResult {
 
 export function understandByRules(raw: string, ctx: { expectingAddress?: boolean } = {}): RuleResult {
   const u: Understanding = { ...NOTHING, lang: detectLang(raw), source: "rules" };
-  let text = normalise(raw);
+  let text = latinMonths(normalise(raw));
   if (isOptOut(text)) return { u: { ...u, optOut: true }, explained: true };
 
   u.address = parseAddress(text, ctx.expectingAddress);

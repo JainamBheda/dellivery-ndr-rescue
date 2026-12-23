@@ -6,6 +6,8 @@ import { api, h } from "/common.js";
  */
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 const VOICE = { en: "en-IN", hinglish: "hi-IN", hi: "hi-IN", ta: "ta-IN" };
+/** Chrome has one English pack for the device, so Indian English falls back to it. */
+const PACKS = { "en-IN": ["en-IN", "en-US"], "hi-IN": ["hi-IN"], "ta-IN": ["ta-IN"] };
 const NAMES = { "en-IN": "English", "hi-IN": "हिन्दी", "ta-IN": "தமிழ்" };
 
 /** Links and layout are for the eye, not the ear. */
@@ -20,6 +22,8 @@ export function createCall({ id, mount, onUpdate }) {
   let audio = null;
   let hangingUp = false; // a refresh that left before we hung up must not make it ring again
   let chat = null;
+  let playing = null; // the server's voice, while it is speaking
+  const packs = {}; // per language: { lang, state } when speech can be understood on this device
 
   const status = h("p", { class: "call-status", role: "status" });
   const caption = h("p", { class: "call-caption" });
@@ -28,9 +32,10 @@ export function createCall({ id, mount, onUpdate }) {
   const controls = h("div", { class: "call-controls" });
   const languages = h("div", { class: "call-languages", role: "group", "aria-label": "Language you will speak" });
   const typed = h("input", { maxlength: 2000, autocomplete: "off", placeholder: "Or type here", "aria-label": "Type instead of speaking" });
+  const pack = h("button", { type: "button", class: "call-pack", hidden: true, onclick: download });
   const form = h("form", { class: "call-type", onsubmit: (e) => { e.preventDefault(); const t = typed.value.trim(); if (t) { typed.value = ""; say(t); } } }, typed, h("button", {}, "Send"));
   const note = h("p", { class: "call-note" });
-  const panel = h("section", { class: "call", hidden: true, role: "dialog", "aria-label": "Voice call from Dellivery" }, h("div", { class: "call-top" }, orb, h("h2", {}, "Dellivery"), status), h("div", { class: "call-words" }, caption, heard), languages, form, controls, note);
+  const panel = h("section", { class: "call", hidden: true, role: "dialog", "aria-label": "Voice call from Dellivery" }, h("div", { class: "call-top" }, orb, h("h2", {}, "Dellivery"), status), h("div", { class: "call-words" }, caption, heard), languages, pack, form, controls, note);
   mount.append(panel);
 
   const mode = (name, text) => { panel.dataset.mode = name; status.textContent = text; };
@@ -44,7 +49,7 @@ export function createCall({ id, mount, onUpdate }) {
     caption.textContent = "";
     heard.textContent = "";
     note.textContent = "";
-    form.hidden = languages.hidden = true;
+    form.hidden = languages.hidden = pack.hidden = true;
     const answer = button("Answer", "answer", pickUp);
     controls.replaceChildren(button("Decline", "decline", hangUp), answer);
     answer.focus();
@@ -71,7 +76,14 @@ export function createCall({ id, mount, onUpdate }) {
     clearInterval(ringTimer);
     recogniser?.abort();
     recogniser = null;
+    hush();
+  }
+
+  function hush() {
     window.speechSynthesis?.cancel();
+    const p = playing;
+    playing = null;
+    p?.stop();
   }
 
   function close() {
@@ -83,12 +95,13 @@ export function createCall({ id, mount, onUpdate }) {
 
   async function pickUp() {
     stopSound();
-    // Safari only allows speech that starts inside a tap, so unlock it before waiting for the server.
+    // Safari only allows sound that starts inside a tap, so unlock both kinds before waiting for the server.
+    try { (audio ??= new AudioContext()).resume().catch(() => {}); } catch { /* The words are on the screen too. */ }
     window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
     state = "active";
     const mine = ++generation;
     mode("thinking", "Connecting");
-    controls.replaceChildren(button("Talk", "talk", () => { window.speechSynthesis?.cancel(); listen(generation); }), button("Hang up", "decline", hangUp));
+    controls.replaceChildren(button("Talk", "talk", () => { hush(); listen(generation); }), button("Hang up", "decline", hangUp));
     form.hidden = false;
     try {
       const before = chat?.messages.length ?? 0;
@@ -118,38 +131,113 @@ export function createCall({ id, mount, onUpdate }) {
   async function reply(next, before, mine) {
     onUpdate(next);
     chat = next;
-    const canTalk = !!Recognition && !next.typeOnly;
-    languages.hidden = !canTalk;
-    drawLanguages();
-    controls.querySelector(".talk").hidden = !canTalk;
-    note.textContent = next.typeOnly ? "Please type your address. It is not sent to any speech service."
-      : canTalk ? "Your browser's speech service turns your voice into text." : "This browser cannot listen, so type your answers. Chrome and Edge can.";
-    const words = next.messages.slice(before).filter((m) => m.role !== "customer").map((m) => m.body).join("\n");
-    if (words) {
-      caption.textContent = words;
+    const lines = next.messages.slice(before).filter((m) => m.role !== "customer");
+    if (lines.length) {
+      caption.textContent = lines.map((m) => m.body).join("\n");
       mode("speaking", "Speaking");
-      await speak(spoken(words), VOICE[next.lang] ?? "en-IN", mine);
     }
+    await checkPack(language);
+    if (mine !== generation) return;
+    drawTalk();
+    if (lines.length) await speak(lines, VOICE[next.lang] ?? "en-IN", mine);
     if (mine !== generation) return;
     if (!["open", "confirming"].includes(next.phase) || next.controller === "human") {
       mode("done", "Call ended");
       return void setTimeout(() => mine === generation && hangUp(), 1500);
     }
-    if (canTalk) listen(mine);
+    if (canTalk()) listen(mine);
     else {
       mode("waiting", "Your turn: type your answer");
       typed.focus();
     }
   }
 
-  function speak(text, lang, mine) {
+  /** An address may only be spoken into software that keeps it on this device. */
+  function canTalk() {
+    return !!Recognition && (!chat?.addressOpen || packs[language]?.state === "available");
+  }
+
+  async function checkPack(code) {
+    if (!Recognition?.available || packs[code]?.state === "available") return;
+    for (const lang of PACKS[code] ?? []) {
+      try {
+        const state = await Recognition.available({ langs: [lang], processLocally: true });
+        if (state !== "unavailable") return void (packs[code] = { lang, state });
+      } catch { /* An older browser: speech cannot stay on the device. */ }
+    }
+  }
+
+  async function download() {
+    const code = language, mine = generation, p = packs[code];
+    pack.disabled = true;
+    pack.textContent = "Downloading…";
+    try {
+      if (await Recognition.install({ langs: [p.lang], processLocally: true })) p.state = "available";
+      else delete packs[code];
+    } catch { delete packs[code]; }
+    pack.disabled = false;
+    if (mine !== generation || state !== "active" || code !== language) return;
+    drawTalk();
+    if (canTalk()) { hush(); listen(mine); }
+    else note.textContent = "The download did not work. Please type your answer.";
+  }
+
+  function drawTalk() {
+    const talk = canTalk(), p = packs[language], onDevice = p?.state === "available";
+    languages.hidden = !Recognition || (chat.addressOpen && !Recognition.available);
+    drawLanguages();
+    controls.querySelector(".talk").hidden = !talk;
+    pack.hidden = !p || onDevice || !Recognition.install;
+    pack.textContent = `Keep my voice on this device (${NAMES[language]} download)`;
+    note.textContent = onDevice ? "Your voice stays on this device."
+      : chat.addressOpen ? "Please type your address, so it is not sent to any speech service."
+      : talk ? "Your browser's speech service turns your voice into text." : "This browser cannot listen, so type your answers. Chrome and Edge can.";
+  }
+
+  /** Browsers load their voices late, so the first call may have to wait a moment for the list. */
+  async function findVoice(lang) {
     const synth = window.speechSynthesis;
-    if (!synth || !text) return Promise.resolve();
+    if (!synth) return null;
+    if (!synth.getVoices().length) await new Promise((done) => { synth.addEventListener("voiceschanged", done, { once: true }); setTimeout(done, 700); });
+    // Online voices send the words to the browser maker, so lines that may hold an address use a voice on the device.
+    const usable = synth.getVoices().filter((v) => v.localService || chat.reason !== "ADDRESS_ISSUE");
+    return usable.find((v) => v.lang.replace("_", "-") === lang) ?? usable.find((v) => v.lang.startsWith(lang.slice(0, 2))) ?? null;
+  }
+
+  async function speak(lines, lang, mine) {
+    const voice = await findVoice(lang);
+    if (mine !== generation) return;
+    if (voice) return speakHere(spoken(lines.map((m) => m.body).join("\n")), voice, lang, mine);
+    for (const m of lines) {
+      if (mine !== generation || !spoken(m.body)) continue;
+      try { await play(m.id, mine); } catch { /* The words are on the screen too. */ }
+    }
+  }
+
+  /** No voice for this language on the device: our own server speaks the line. */
+  async function play(messageId, mine) {
+    const res = await fetch(`/api/chat/${id}/speech/${messageId}`);
+    if (!res.ok) throw new Error("no speech");
+    const sound = await audio.decodeAudioData(await res.arrayBuffer());
+    if (mine !== generation || panel.dataset.mode !== "speaking") return;
+    await new Promise((resolve) => {
+      const source = audio.createBufferSource();
+      source.buffer = sound;
+      source.connect(audio.destination);
+      const timer = setTimeout(resolve, sound.duration * 1000 + 1500);
+      source.onended = () => { clearTimeout(timer); resolve(); };
+      playing = source;
+      source.start();
+    });
+  }
+
+  function speakHere(text, voice, lang, mine) {
+    const synth = window.speechSynthesis;
+    if (!text) return Promise.resolve();
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = lang;
-      const voice = synth.getVoices().find((v) => v.lang.replace("_", "-") === lang) ?? synth.getVoices().find((v) => v.lang.startsWith(lang.slice(0, 2)));
-      if (voice) u.voice = voice;
+      u.voice = voice;
       // Some browsers never report the end of a sentence; do not leave the customer waiting for it.
       const timer = setTimeout(done, 4000 + text.length * 110);
       function done() { clearTimeout(timer); resolve(); }
@@ -161,10 +249,17 @@ export function createCall({ id, mount, onUpdate }) {
   }
 
   function listen(mine) {
-    if (!Recognition || chat?.typeOnly || state !== "active") return;
+    if (!canTalk() || state !== "active") return;
     recogniser?.abort();
     const r = (recogniser = new Recognition());
     r.lang = language;
+    const onDevice = packs[language]?.state === "available";
+    if (onDevice) {
+      r.lang = packs[language].lang;
+      r.processLocally = true;
+      // If the browser would not keep this setting, the address must not be spoken.
+      if (r.processLocally !== true) { delete packs[language]; drawTalk(); if (!canTalk()) return mode("waiting", "Your turn: type your answer"); }
+    }
     r.interimResults = true;
     let final = "", problem = null;
     r.onresult = (e) => {
@@ -189,7 +284,7 @@ export function createCall({ id, mount, onUpdate }) {
     const mine = ++generation;
     recogniser?.abort();
     recogniser = null;
-    window.speechSynthesis?.cancel();
+    hush();
     heard.textContent = text;
     mode("thinking", "One moment");
     const before = chat.messages.length;
@@ -204,11 +299,17 @@ export function createCall({ id, mount, onUpdate }) {
   }
 
   function drawLanguages() {
-    languages.replaceChildren(...Object.entries(NAMES).map(([code, name]) => h("button", { type: "button", lang: code, "aria-pressed": String(code === language), onclick: () => {
+    languages.replaceChildren(...Object.entries(NAMES).map(([code, name]) => h("button", { type: "button", lang: code, "aria-pressed": String(code === language), onclick: async () => {
+      const mine = generation;
       language = code;
-      drawLanguages();
-      window.speechSynthesis?.cancel();
-      listen(generation);
+      hush();
+      recogniser?.abort();
+      recogniser = null;
+      await checkPack(code);
+      if (mine !== generation || language !== code) return;
+      drawTalk();
+      if (canTalk()) listen(mine);
+      else mode("waiting", "Your turn: type your answer");
     } }, name)));
   }
 

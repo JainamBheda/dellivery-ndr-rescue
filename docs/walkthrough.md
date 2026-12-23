@@ -13,11 +13,12 @@
 
 ## Scoping trade-offs
 
-- **Left out: real WhatsApp and phone calls.** Both need approvals or spending. The voice call runs in the browser, so the flow can be judged before paying for a phone line.
+- **Left out: real WhatsApp.** It needs a verified business account.
+- **Phone calls are built but switched off.** They need a paid account, a number and Legal's approval, and have not been tried with a real account. The browser call shows the same flow for free.
 - **One call, after one reminder.** Ritu said "we don't spam", so the call is a single step before the desk and can be switched off with `VOICE_CALLS=false`.
 - **Chose accuracy over charm.** Fixed replies and a confirmation step make chats slightly longer, but a wrong booking earns a courier penalty.
 - **Sent hard cases to people.** Changed bookings, complaints, and customers we cannot understand go to the desk with the reason written on the chat.
-- **What I would add next:** the delivery-result feed, WhatsApp, then a phone line for the voice call.
+- **What I would add next:** the delivery-result feed, WhatsApp, then switching on phone calls for the pilot brands.
 
 ## Week 1 of a real rollout
 

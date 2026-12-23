@@ -80,16 +80,24 @@ curl -X POST $URL/api/eval/conversations/$ID/messages -H 'content-type: applicat
 | G2 | Rules per brand: tone, allowed actions, languages | Done |
 | Bonus | Pincode check before an address is saved | Done |
 | Bonus | Replies in Hindi and Tamil script | Done. Not yet reviewed by a native speaker |
-| Bonus | Voice call when the customer does not reply | Done, as a call in the browser. Not connected to the phone network |
+| Bonus | Voice call when the customer does not reply | Done in the browser. Real phone calls are built, but need a Twilio account and have not been tried with one |
 
 ### Voice call
 
-If the reminder gets no answer, the agent rings the customer's chat page once, inside contact hours. If nobody picks up in 45 seconds, the desk gets the chat and the customer can still call back. To try it, start a chat and press **Ring this customer**.
+If the reminder gets no answer, the agent calls the customer once, inside contact hours. If nobody answers, the desk gets the chat and the customer can still call back from the chat page. To try it, start a chat and press **Ring this customer**.
 
+**In the browser (on by default, free)**
 - The agent's fixed replies are spoken aloud, and the customer's words take the same path as a typed message. So it reads the details back before booking, STOP works, and it cannot book twice.
-- **It does not dial a phone.** It only rings while the chat page is open. A real call needs a telephony provider and a registered number.
-- Listening uses the browser's speech service (Chrome and Edge), which for most browsers runs on the maker's servers. So in address chats the microphone stays off until the address is saved, and the customer types it. In other chats a customer could still say an address aloud. A real rollout needs a speech provider that Legal has approved.
-- How well it hears, and whether a Hindi or Tamil voice is available, depends on the customer's device. Every call can also be answered by typing.
+- It rings with the page closed too, if the customer pressed **Allow** on the chat page. The notification we send is empty, so the browser maker's push service sees no name, order or address. On an iPhone this only works if the page was added to the home screen.
+- If the device has no Hindi or Tamil voice, our own server speaks the line with the open-source eSpeak NG. It sounds robotic, but no words leave our server. In address chats, online browser voices are never used.
+- Recent desktop Chrome can understand English and Hindi on the device itself after a one-time download, which the call screen offers. In address chats the microphone only works that way; otherwise the customer types the address. There is no Tamil download, so Tamil addresses are always typed.
+- In other chats without the download, speech goes to the browser maker's service, and a customer could still say an address aloud.
+
+**On a real phone (off until you add a Twilio account)**
+- The customer answers with the keypad: a day, a time, yes or no, 0 for a person, 9 for STOP. We do not record the call or turn speech into text. An address is never spoken: address chats are asked to type it in the chat.
+- Pressing no key, or a voicemail box, counts as a missed call. There is only ever one call.
+- Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` and `PHONE_TEST_NUMBER`. Demo chats then ring the test number. Customers are only dialled if their number is in `PHONE_ALLOWLIST`, because sandbox data may hold strangers' numbers. Chats from the test hooks never dial.
+- **Not yet tried with a real Twilio account.** The tests use a stand-in for it. Calling real customers in India also needs a suitable number and Legal's approval.
 
 ### Test through the hooks
 

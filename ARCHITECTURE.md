@@ -45,7 +45,11 @@ Gemini answers "high demand" (503) or hangs in bursts. A failed or slow call (6 
 
 ## Reminder, voice call, desk
 
-Silence leads to one reminder, then one voice call, then the desk. The chat stores the call's state (`ringing`, `active`, `ended`, `missed`, `declined`), and the customer's page shows it. The browser does the speaking and listening ([public/call.js](public/call.js)); the server only ever sees text, which goes through steps 1 to 6 above. There is no call outside contact hours, after STOP, or while a person has the chat.
+Silence leads to one reminder, then one voice call, then the desk. The chat stores the call's state (`ringing`, `active`, `ended`, `missed`, `declined`), and the customer's page shows it. The browser does the speaking and listening ([public/call.js](public/call.js)); the server only ever sees text, which goes through steps 1 to 6 above. If the device has no voice for the language, the server makes the sound ([src/voice.ts](src/voice.ts)). If the page is closed, an empty push wakes a small worker, which asks our server whether a call is waiting ([src/push.ts](src/push.ts), [public/sw.js](public/sw.js)).
+
+With a Twilio account, the same step dials a phone instead ([src/phone.ts](src/phone.ts)). Each key becomes the sentence a customer would have typed, so the keypad has no booking logic of its own. The call is saved before dialling and the request is never retried, so a crash or a lost answer cannot ring twice. Requests from Twilio must carry a valid signature, and a repeated key press is ignored.
+
+ There is no call outside contact hours, after STOP, or while a person has the chat.
 
 ## Never booking twice
 
@@ -86,7 +90,8 @@ The schema is in [src/db.ts](src/db.ts).
 | Always confirm before writing | A wrong booking costs more than one extra message | One more message per chat |
 | Polling every 2 minutes plus the webhook | The TMS team says the webhook drops events | Uses part of the 30 requests a minute |
 | One process, with locks in memory | Simple, and enough for the pilot | For several servers, the per-chat lock must move to Postgres. Bookings are already safe, because the database enforces them |
-| Voice call in the browser | Free, works today, and uses the same agent and guards | Rings only while the chat page is open. Speech is turned into text by the browser maker's service, so addresses are typed |
+| Voice call in the browser | Free, works today, and uses the same agent and guards | Ringing a closed page needs the customer's permission. Without the on-device download, the browser maker's service turns speech into text, so addresses are typed |
+| Keypad, not speech, on real phones | Works the same in all four languages, and no speech is recorded or turned into text | A caller cannot give an address, only choices |
 | Web chat instead of WhatsApp | Real WhatsApp needs business approval | The channel still has to be connected |
 | "Rescued" means confirmed and accepted by the TMS | The sandbox never reports the final delivery | It overstates real deliveries until that feed exists |
 | Plain JavaScript pages, no build step | Fast to load and easy to change on site | A larger console would need a framework |

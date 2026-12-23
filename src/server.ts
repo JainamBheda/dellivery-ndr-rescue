@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { DEMO_USERS } from "./config.ts";
 import { safeEqual } from "./crypto.ts";
 import { log } from "./log.ts";
 import * as ops from "./ops.ts";
@@ -115,10 +116,12 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
   const chatLimit = throttle(40, 60_000);
   const chatView = async (cid: string) => {
     const { c, shipment } = await service.load(cid);
-    const messages = await db.query("select id, role, author, body, created_at from messages where conversation_id=$1 order by id", [cid]);
+    const messages = await db.query("select id, role, author, body, via, created_at from messages where conversation_id=$1 order by id", [cid]);
     return {
-      brand: shipment.brand, awb: shipment.awb, lang: c.lang, reason: shipment.reason_code, controller: c.controller, phase: c.phase,
-      messages: messages.map((m) => ({ id: Number(m.id), role: m.role, author: m.role === "human" ? m.author : null, body: m.body, at: m.created_at })),
+      brand: shipment.brand, awb: shipment.awb, lang: c.lang, reason: shipment.reason_code, controller: c.controller, phase: c.phase, call: c.call_status,
+      // An address must not be spoken: the browser turns speech into text on someone else's server.
+      typeOnly: shipment.reason_code === "ADDRESS_ISSUE" && !c.state.done.address,
+      messages: messages.map((m) => ({ id: Number(m.id), role: m.role, author: m.role === "human" ? m.author : null, body: m.body, voice: m.via === "voice", at: m.created_at })),
       // Testers who started their own demo chat also see what changed in the TMS.
       ...(c.source === "simulator" && {
         tms: { status: shipment.tms_status, next_attempt: shipment.next_attempt, address: shipment.address, payment_mode: shipment.payment_mode, opted_out: shipment.opted_out },
@@ -149,6 +152,16 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
   app.post("/api/chat/:id/messages", async (req) => {
     chatLimit(req.ip);
     await service.customerSays(id(req), str(body(req).text, "text"));
+    return chatView(id(req));
+  });
+  app.post("/api/chat/:id/call", async (req) => {
+    chatLimit(req.ip);
+    switch (body(req).action) {
+      case "demo": await service.demoCall(id(req)); break;
+      case "answer": await service.answerCall(id(req)); break;
+      case "end": await service.endCall(id(req)); break;
+      default: throw new BadRequest("Unknown action");
+    }
     return chatView(id(req));
   });
   app.get("/api/chat/:id/stream", async (req, reply) => {
@@ -189,6 +202,8 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
     setCookie(reply, "", 0);
     return { ok: true };
   });
+  /** Empty unless DEMO_LOGINS is on. These logins are published in the README anyway. */
+  app.get("/api/demo/logins", async () => config.opsUsers.filter((u) => DEMO_USERS.includes(u)).map(({ email, password, role }) => ({ email, password, role })));
   app.get("/api/me", async (req) => session(req));
 
   app.get("/api/ops/conversations", async (req) => {
@@ -247,7 +262,7 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
 
   app.get("/api/ops/metrics", async (req) => {
     session(req);
-    return ops.metrics(db, config.channelCostInr, (req.query as { source?: string }).source);
+    return ops.metrics(db, config, (req.query as { source?: string }).source);
   });
   app.get("/api/ops/status", async (req) => {
     session(req);

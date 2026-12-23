@@ -271,6 +271,10 @@ const SAY = {
     en: "A quick reminder about your {brand} order ({item}). Reply here if you still want it. If we do not hear from you, our team will follow up.", hinglish: "Aapke {brand} order ({item}) ke baare mein ek reminder. Chahiye ho to yahin reply kijiye. Jawab na mila to hamari team sampark karegi.",
     hi: "आपके {brand} ऑर्डर ({item}) के बारे में एक रिमाइंडर। चाहिए हो तो यहीं जवाब दीजिए। जवाब न मिला तो हमारी टीम संपर्क करेगी।", ta: "உங்கள் {brand} ஆர்டர் ({item}) பற்றிய ஒரு நினைவூட்டல். வேண்டும் என்றால் இங்கே பதிலளியுங்கள். பதில் இல்லை என்றால் எங்கள் குழு தொடர்பு கொள்ளும்.",
   },
+  callHint: {
+    en: "Say STOP if you do not want any more messages.", hinglish: "Message nahi chahiye to STOP boliye.",
+    hi: "संदेश नहीं चाहिए तो STOP बोलिए।", ta: "செய்திகள் வேண்டாம் என்றால் STOP எனச் சொல்லுங்கள்.",
+  },
 } satisfies Record<string, T>;
 export type Line = keyof typeof SAY;
 
@@ -281,6 +285,12 @@ export function opener(f: Facts, lang: Lang, need: AddressNeed, opts: { warm?: b
   const v = { name: f.firstName, brand: f.brand, item: f.item, amount: f.amount, need: NEED[need][lang] };
   const hello = fill(HELLO, lang, v) + (opts.warm ? " 👋" : "");
   return `${hello} ${fill(OPENER[f.reason], lang, v)}\n${STOP_HINT[lang]}`;
+}
+
+/** The first thing said on a voice call. If the customer had already replied, it picks up where the chat stopped. */
+export function callOpener(f: Facts, lang: Lang, need: AddressNeed, lastQuestion: string | null): string {
+  const v = { name: f.firstName, brand: f.brand, item: f.item, amount: f.amount, need: NEED[need][lang] };
+  return `${fill(HELLO, lang, v)} ${lastQuestion ?? fill(OPENER[f.reason], lang, v)}\n${say("callHint", lang)}`;
 }
 
 /** For the promise test: every template in every language. */

@@ -67,6 +67,9 @@ create table if not exists conversations (
   resolved_at timestamptz,
   llm_cost_inr numeric not null default 0
 );
+alter table conversations add column if not exists call_status text;
+alter table conversations add column if not exists called_at timestamptz;
+alter table conversations add column if not exists call_answered_at timestamptz;
 create index if not exists conversations_shipment on conversations (shipment_id, created_at desc);
 create index if not exists conversations_recent on conversations (last_message_at desc);
 create index if not exists conversations_due on conversations (least(reminder_at, handoff_at));
@@ -78,6 +81,8 @@ create table if not exists messages (
   body text not null,
   created_at timestamptz not null default clock_timestamp()
 );
+-- 'voice' when it was said on a call.
+alter table messages add column if not exists via text;
 create index if not exists messages_conversation on messages (conversation_id, id);
 create table if not exists events (
   id bigserial primary key,

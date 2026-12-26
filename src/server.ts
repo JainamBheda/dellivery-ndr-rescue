@@ -121,6 +121,7 @@ export async function buildServer(service: Rescue, poller: Poller | null): Promi
     const messages = await db.query("select id, role, author, body, via, created_at from messages where conversation_id=$1 order by id", [cid]);
     return {
       brand: shipment.brand, awb: shipment.awb, lang: c.lang, reason: shipment.reason_code, controller: c.controller, phase: c.phase,
+      cod: shipment.payment_mode === "COD",
       // A phone call is not something this page can answer.
       call: c.call_via === "phone" && ["ringing", "active"].includes(c.call_status) ? "phone" : c.call_status,
       // Until the address is saved, speech must stay on the device: most browsers turn it into text on someone else's server.

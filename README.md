@@ -1,5 +1,7 @@
 # Dellivery NDR rescue
 
+[![CI](https://github.com/JainamBheda/dellivery-ndr-rescue/actions/workflows/ci.yml/badge.svg)](https://github.com/JainamBheda/dellivery-ndr-rescue/actions/workflows/ci.yml)
+
 When a cash-on-delivery attempt fails, this agent messages the customer in English, Hinglish, Hindi or Tamil, fixes the problem, and writes the result back to the transport system (TMS). If the customer ignores the chat and one reminder, it calls them once by voice. The desk can watch every chat and take over.
 
 **Live link:** https://dellivery-ndr-rescue-snbq.onrender.com
@@ -11,6 +13,20 @@ When a cash-on-delivery attempt fails, this agent messages the customer in Engli
 
 More: [discovery note](docs/discovery.md), [architecture](ARCHITECTURE.md), [walkthrough notes](docs/walkthrough.md)
 
+![The desk console: chat list, conversation, shipment, timeline and TMS updates](docs/screenshots/console.png)
+
+**Contents:** [Try it](#try-it-in-two-minutes) · [Screenshots](#screenshots) · [Setup](#setup) · [Test hooks](#test-hooks) · [Feature status](#feature-status) · [Eval](#eval-result) · [Cost](#cost-per-rescued-shipment) · [AI usage log](#ai-usage-log)
+
+## Try it in two minutes
+
+1. Open the [live link](https://dellivery-ndr-rescue-snbq.onrender.com), pick **Address issue** and start the chat.
+2. Send `Flat 12, Rose Garden, City Mall ke paas, Mumbai 40001`. The pincode is one digit short, so the agent asks again. Send `400013`, then `haan`.
+3. Send one of the days it offers with a time, such as `Monday evening`, then `yes`. The panel beside the chat shows what the TMS now holds. Visits can be booked from today to 3 days ahead, never on a Sunday.
+4. Open [/ops](https://dellivery-ndr-rescue-snbq.onrender.com/ops), sign in with a login below, and find your chat. Take it over, reply as a person, and read the timeline.
+5. Start another chat and send `STOP`. Nothing is sent after that, not even by the desk.
+
+Step 1 creates a delivery in the TMS sandbox. If the page says the TMS is not answering, the sandbox itself is down.
+
 ## Test logins
 
 These are public on purpose and only open sandbox data.
@@ -19,6 +35,24 @@ These are public on purpose and only open sandbox data.
 |---|---|---|---|
 | Lead | `lead@dellivery.test` | `rescue-lead` | Replace a booking, change brand rules |
 | Desk | `desk@dellivery.test` | `rescue-desk` | |
+
+## Screenshots
+
+Taken from this app running on the simulated TMS from the tests. Every customer and brand in them is invented, so the numbers are not results.
+
+| Pincode checked, address read back and saved | Tamil: switched to online payment |
+|---|---|
+| ![Hinglish chat that rejects a five-digit pincode and then saves the address](docs/screenshots/chat-address.png) | ![Tamil chat that switches the order to online payment](docs/screenshots/chat-tamil.png) |
+| **A person takes over the chat** | **Metrics** |
+| ![Console with a desk user replying to a customer](docs/screenshots/takeover.png) | ![Contacted, replied, resolved, rescued, time to resolve and cost](docs/screenshots/metrics.png) |
+| **Voice call when nobody replies** | **Rules per brand** |
+| ![Incoming voice call on the customer's chat page](docs/screenshots/voice-call.png) | ![Tone, allowed actions and languages for each brand](docs/screenshots/brand-rules.png) |
+
+<details><summary>Start page</summary>
+
+![Start page with the five failure reasons](docs/screenshots/start.png)
+
+</details>
 
 ## Setup
 
@@ -68,19 +102,19 @@ curl -X POST $URL/api/eval/conversations/$ID/messages -H 'content-type: applicat
 
 ## Feature status
 
-| | Feature | Status |
-|---|---|---|
-| M1 | Discovery note | Done |
-| M2 | TMS client: retries, rate limit, paging, idempotent writes | Done |
-| M3 | Agent for all five failure reasons, pincode check, read-back, one reminder, polite close | Done |
-| M4 | Write-back and a timeline for each shipment | Done |
-| M5 | Console: live list, filters, takeover, metrics | Done |
-| M6 | Masked AI prompts and logs, no money promises, STOP | Done |
-| G1 | Eval on the 300 samples and 48 unseen chats, and cost per rescued shipment | Done, with and without Gemini |
-| G2 | Rules per brand: tone, allowed actions, languages | Done |
-| Bonus | Pincode check before an address is saved | Done |
-| Bonus | Replies in Hindi and Tamil script | Done. Not yet reviewed by a native speaker |
-| Bonus | Voice call when the customer does not reply | Done in the browser. Real phone calls are built, but need a Twilio account and have not been tried with one |
+| | Feature | Status | Where |
+|---|---|---|---|
+| M1 | Discovery note | Done | [docs/discovery.md](docs/discovery.md) |
+| M2 | TMS client: retries, rate limit, paging, idempotent writes | Done | [client.ts](src/tms/client.ts), [limiter.ts](src/tms/limiter.ts), [outbox.ts](src/outbox.ts) |
+| M3 | Agent for all five failure reasons, pincode check, read-back, one reminder, polite close | Done | [src/agent](src/agent), [service.ts](src/service.ts) |
+| M4 | Write-back and a timeline for each shipment | Done | [outbox.ts](src/outbox.ts), [service.ts](src/service.ts) |
+| M5 | Console: live list, filters, takeover, metrics | Done | [ops.ts](src/ops.ts), [public/ops.js](public/ops.js) |
+| M6 | Masked AI prompts and logs, no money promises, STOP | Done | [mask.ts](src/agent/mask.ts), [replies.ts](src/agent/replies.ts), [guarantees.test.ts](test/guarantees.test.ts) |
+| G1 | Eval on the 300 samples and 48 unseen chats, and cost per rescued shipment | Done, with and without Gemini | [eval/run.ts](eval/run.ts) |
+| G2 | Rules per brand: tone, allowed actions, languages | Done | Console, **Brand rules** |
+| Bonus | Pincode check before an address is saved | Done | [policy.ts](src/agent/policy.ts) |
+| Bonus | Replies in Hindi and Tamil script | Done. Not yet reviewed by a native speaker | [replies.ts](src/agent/replies.ts) |
+| Bonus | Voice call when the customer does not reply | Done in the browser. Real phone calls are built, but need a Twilio account and have not been tried with one | [call.js](public/call.js), [phone.ts](src/phone.ts) |
 
 ### Voice call
 
@@ -144,4 +178,5 @@ Measured on the unseen chats with Gemini: 41 calls for 48 chats cost ₹0.74, so
 | With two days in one message, the rules picked one | Unseen eval | They ask again. A refusal that gives a delivery time is not acted on either |
 | Gemini read angry messages as STOP, so the TMS got an opt-out | Unseen eval, real Gemini calls | The prompt follows the client's rule: anger gets a polite close |
 | Customer chats could wait behind the background TMS sync | Reading the limiter after five chats at once timed out on the live site | The sync now uses a third of its share while people are chatting |
+| The chat page cut off the newest message, kept "Pay online" after the switch, and offered "Tomorrow" on a Saturday | Taking the screenshots for this page | It scrolls last, hides the used option, and offers Monday |
 | "Koi message nahi chahiye" and similar Hindi and Tamil ways to say STOP were caught only by Gemini | Checking the fix above | Added to the local STOP rules, which work without Gemini |

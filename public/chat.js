@@ -10,11 +10,13 @@ let busy = false;
 let canNotify = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && Notification.permission === "default";
 const call = createCall({ id, mount: document.querySelector(".wa"), onUpdate: (chat, err) => (chat ? render(chat) : fail(err.message)) });
 
+/** Nothing is delivered on a Sunday, so on a Saturday (in India) the buttons offer Monday instead of tomorrow. */
+const saturday = () => new Date(Date.now() + 5.5 * 3600e3).getUTCDay() === 6;
 const QUICK = {
-  en: { yes: ["Yes", "No"], slots: ["Tomorrow morning", "Tomorrow evening"], pay: "Pay online", no: "I don't want it" },
-  hinglish: { yes: ["Haan", "Nahi"], slots: ["Kal subah", "Kal shaam"], pay: "Online pay karna hai", no: "Nahi chahiye" },
-  hi: { yes: ["हाँ", "नहीं"], slots: ["कल सुबह", "कल शाम"], pay: "ऑनलाइन भुगतान", no: "नहीं चाहिए" },
-  ta: { yes: ["ஆம்", "இல்லை"], slots: ["நாளை காலை", "நாளை மாலை"], pay: "ஆன்லைனில் செலுத்துகிறேன்", no: "வேண்டாம்" },
+  en: { yes: ["Yes", "No"], slots: ["Tomorrow morning", "Tomorrow evening"], monday: ["Monday morning", "Monday evening"], pay: "Pay online", no: "I don't want it" },
+  hinglish: { yes: ["Haan", "Nahi"], slots: ["Kal subah", "Kal shaam"], monday: ["Monday subah", "Monday shaam"], pay: "Online pay karna hai", no: "Nahi chahiye" },
+  hi: { yes: ["हाँ", "नहीं"], slots: ["कल सुबह", "कल शाम"], monday: ["सोमवार सुबह", "सोमवार शाम"], pay: "ऑनलाइन भुगतान", no: "नहीं चाहिए" },
+  ta: { yes: ["ஆம்", "இல்லை"], slots: ["நாளை காலை", "நாளை மாலை"], monday: ["திங்கள் காலை", "திங்கள் மாலை"], pay: "ஆன்லைனில் செலுத்துகிறேன்", no: "வேண்டாம்" },
 };
 
 function render(chat) {
@@ -23,7 +25,6 @@ function render(chat) {
   $("title").textContent = `Dellivery for ${chat.brand}`;
   $("subtitle").textContent = chat.controller === "human" ? "You are chatting with our support team" : "Automated assistant";
   box.replaceChildren(...chat.messages.map((m) => bubble(m, "customer")));
-  box.scrollTop = box.scrollHeight;
 
   const reachable = ["open", "confirming"].includes(chat.phase) && chat.controller !== "human";
   $("missed").hidden = !(chat.call === "missed" && reachable);
@@ -37,8 +38,10 @@ function render(chat) {
   const options = chat.controller === "human" || !["open", "confirming"].includes(chat.phase) ? []
     : chat.phase === "confirming" ? q.yes
     : chat.reason === "ADDRESS_ISSUE" ? []
-    : [...(chat.reason === "COD_NOT_READY" ? [q.pay] : []), ...q.slots, ...(chat.reason === "CUSTOMER_REFUSED" ? [q.no] : [])];
+    : [...(chat.reason === "COD_NOT_READY" && chat.cod ? [q.pay] : []), ...(saturday() ? q.monday : q.slots), ...(chat.reason === "CUSTOMER_REFUSED" ? [q.no] : [])];
   $("quick").replaceChildren(...options.map((text) => h("button", { type: "button", onclick: () => send(text) }, text)));
+  // Last, because the banners and buttons above take space from the list.
+  box.scrollTop = box.scrollHeight;
 
   if (chat.tms) {
     const t = chat.tms;
